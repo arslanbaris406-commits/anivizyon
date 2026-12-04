@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="tr" data-theme="amoled">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <meta name="application-name" content="AniVizyon" />
+    <meta
+      name="keywords"
+      content="AniVizyon, Anime Vizyon, anime öneri, ne izlesem anime, anime keşif, anime yayın takvimi, top 10 anime, anime seslendirenler, anime ost, türkçe anime rehberi"
+    />
+    <meta
+      name="description"
+      content="AniVizyon — Türkçe anime tavsiye, keşif ve Top 10 hatıra platformu. Ne İzlesem, haftalık yayın takvimi, Kadro & OST, yan yana seri kıyaslama ve kişiselleştirilebilir Top 10 PNG afiş."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="tr_TR" />
+    <meta property="og:site_name" content="AniVizyon" />
+    <meta property="og:title" content="AniVizyon — Türkçe Anime Tavsiye, Keşif &amp; Top 10 Platformu" />
+    <meta
+      property="og:description"
+      content="Tarzına ve sevdiğin serilere göre anime önerileri, TSİ yayın takvimi, Kadro & OST, yan yana kıyaslama ve kişisel Top 10 PNG afiş stüdyosu."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="AniVizyon — Türkçe Anime Tavsiye, Keşif &amp; Top 10" />
+    <meta
+      name="twitter:description"
+      content="Ne İzlesem, TSİ yayın takvimi, Kadro & OST ve kişisel Top 10 PNG afiş oluşturucu."
+    />
+    <title>AniVizyon — Türkçe Anime Tavsiye, Keşif &amp; Top 10 Platformu</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "AniVizyon",
+        "alternateName": ["Anime Vizyon", "anivizyon"],
+        "inLanguage": "tr",
+        "description": "Türkçe anime tavsiye, haftalık TSİ yayın takvimi, Kadro & OST, seri kıyaslama ve Top 10 listesi platformu."
+      }
+    </script>
+    <script>
+      try {
+        var t = JSON.parse(localStorage.getItem('anivizyon_theme_v2') || '"amoled"');
+        if (t === 'cinema' || t === 'cyberpunk' || t === 'sakura' || t === 'amoled') {
+          document.documentElement.dataset.theme = t;
+        }
+      } catch (e) {}
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://graphql.anilist.co" crossorigin />
+    <link rel="preconnect" href="https://s4.anilist.co" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;600&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

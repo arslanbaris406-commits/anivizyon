@@ -1,0 +1,530 @@
+import {
+  CalendarDots,
+  Check,
+  Compass,
+  Crown,
+  DiceFive,
+  Eye,
+  EyeSlash,
+  FilmStrip,
+  List,
+  ListChecks,
+  MicrophoneStage,
+  Palette,
+  Scales,
+  Snowflake,
+  Sparkle,
+  UsersThree,
+  X,
+} from './icons'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { SITE_THEMES, type SiteThemeId } from '../data/themes'
+import type { AppView, HubTabId } from '../types/anime'
+import { BrandLogo } from './BrandLogo'
+
+interface NavbarProps {
+  activeView: AppView
+  activeHubTab: HubTabId
+  siteTheme: SiteThemeId
+  onSelectSiteTheme: (theme: SiteThemeId) => void
+  onNavigateHomeSection: (sectionId: string) => void
+  onOpenHubTab: (tab: HubTabId) => void
+  safeMode: boolean
+  onToggleSafeMode: () => void
+  snowEnabled: boolean
+  onToggleSnow: () => void
+  myListCount: number
+}
+
+const HOME_NAV_ITEMS = [
+  { id: 'vitrin', label: 'Vitrin', icon: Sparkle },
+  { id: 'yayinda', label: 'Yayında', icon: FilmStrip },
+  { id: 'top10', label: 'Top Listeler', icon: Crown },
+  { id: 'topluluk', label: 'Topluluk & Oylama', icon: UsersThree },
+  { id: 'kesfet', label: 'Keşfet & Ara', icon: Compass },
+] as const
+
+const HUB_NAV_ITEMS: Array<{
+  id: HubTabId
+  label: string
+  sub: string
+  icon: typeof CalendarDots
+}> = [
+  {
+    id: 'schedule',
+    label: 'Yayın Takvimi',
+    sub: 'Haftalık TSİ saatleri',
+    icon: CalendarDots,
+  },
+  {
+    id: 'picker',
+    label: 'Ne İzlesem?',
+    sub: 'Tarz & benzer seri motoru',
+    icon: DiceFive,
+  },
+  {
+    id: 'cast',
+    label: 'Kadro & OST',
+    sub: 'Seslendirenler & açılışlar',
+    icon: MicrophoneStage,
+  },
+  {
+    id: 'explore',
+    label: 'Kıyasla & Arşiv',
+    sub: 'Karşılaştır, stüdyo & yıllar',
+    icon: Scales,
+  },
+  {
+    id: 'mylist',
+    label: 'Listem & Takip',
+    sub: 'İzleme ilerlemesi & Top 10 PNG',
+    icon: ListChecks,
+  },
+]
+
+export const Navbar = memo(function Navbar({
+  activeView,
+  activeHubTab,
+  siteTheme,
+  onSelectSiteTheme,
+  onNavigateHomeSection,
+  onOpenHubTab,
+  safeMode,
+  onToggleSafeMode,
+  snowEnabled,
+  onToggleSnow,
+  myListCount,
+}: NavbarProps) {
+  const drawerRef = useRef<HTMLDialogElement>(null)
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const sheetRef = useRef<HTMLElement>(null)
+  const themePopoverRef = useRef<HTMLDivElement>(null)
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [activeSection, setActiveSection] = useState('vitrin')
+
+  // Track active homepage section while scrolling
+  useEffect(() => {
+    const sections = HOME_NAV_ITEMS.map((l) => document.getElementById(l.id)).filter(
+      (el): el is HTMLElement => Boolean(el),
+    )
+    if (sections.length === 0 || !('IntersectionObserver' in window)) return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setActiveSection(entry.target.id)
+          }
+        }
+      },
+      { rootMargin: '-25% 0px -60% 0px', threshold: 0.01 },
+    )
+
+    sections.forEach((sec) => observer.observe(sec))
+    return () => observer.disconnect()
+  }, [])
+
+  const openDrawer = useCallback(async () => {
+    const drawer = drawerRef.current
+    const scroller = scrollerRef.current
+    if (!drawer || !scroller || drawer.open) return
+
+    drawer.showModal()
+
+    if (
+      typeof CSS === 'undefined' ||
+      !CSS.supports('scroll-initial-target', 'nearest')
+    ) {
+      scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'instant' })
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      )
+    }
+
+    scroller.scrollTo({ left: 0, behavior: 'auto' })
+  }, [])
+
+  const closeDrawer = useCallback(() => {
+    const drawer = drawerRef.current
+    const scroller = scrollerRef.current
+    if (!drawer || !scroller || !drawer.open) return
+    scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'auto' })
+  }, [])
+
+  // IntersectionObserver + fallback backdrop sync + light-dismiss/Escape per navigation-drawer guide
+  useEffect(() => {
+    const drawer = drawerRef.current
+    const scroller = scrollerRef.current
+    const sheet = sheetRef.current
+    if (!drawer || !scroller || !sheet) return
+
+    const visibleThreshold = Math.max(0.0005, 1 / Math.max(320, window.innerWidth))
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries.at(-1)
+        if (!entry) return
+        if (entry.intersectionRatio < visibleThreshold) {
+          if (drawer.open) drawer.close()
+          setDrawerOpen(false)
+        } else if (entry.intersectionRatio >= 0.99) {
+          setDrawerOpen(true)
+        }
+      },
+      { root: drawer, threshold: [visibleThreshold, 1] },
+    )
+    observer.observe(sheet)
+
+    const onDialogClick = (event: MouseEvent) => {
+      if (!sheet.contains(event.target as Node)) {
+        closeDrawer()
+      }
+    }
+
+    const onDialogCancel = (event: Event) => {
+      if (event.cancelable) {
+        event.preventDefault()
+        closeDrawer()
+      } else {
+        setDrawerOpen(false)
+      }
+    }
+
+    const onDialogClose = () => {
+      setDrawerOpen(false)
+    }
+
+    drawer.addEventListener('click', onDialogClick)
+    drawer.addEventListener('cancel', onDialogCancel)
+    drawer.addEventListener('close', onDialogClose)
+
+    // Backdrop fade fallback when scroll-driven animations are not supported
+    const supportsScrollTimeline =
+      typeof CSS !== 'undefined' && CSS.supports('animation-timeline: scroll()')
+    const onFallbackScroll = () => {
+      const sheetW = Math.max(1, sheet.offsetWidth)
+      const ratio = Math.max(0, Math.min(1, 1 - scroller.scrollLeft / sheetW))
+      drawer.style.setProperty('--drawer-backdrop', String(ratio))
+    }
+    if (!supportsScrollTimeline) {
+      scroller.addEventListener('scroll', onFallbackScroll, { passive: true })
+    }
+
+    return () => {
+      observer.disconnect()
+      drawer.removeEventListener('click', onDialogClick)
+      drawer.removeEventListener('cancel', onDialogCancel)
+      drawer.removeEventListener('close', onDialogClose)
+      if (!supportsScrollTimeline) {
+        scroller.removeEventListener('scroll', onFallbackScroll)
+      }
+    }
+  }, [closeDrawer])
+
+  const handleSelectHomeSection = (sectionId: string) => {
+    setActiveSection(sectionId)
+    onNavigateHomeSection(sectionId)
+    closeDrawer()
+  }
+
+  const handleSelectHubTab = (tab: HubTabId) => {
+    onOpenHubTab(tab)
+    closeDrawer()
+  }
+
+  return (
+    <>
+      <header className="site-header">
+        <div className="header-inner mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-2.5">
+          {/* LEFT: Sleek Slide-Out Drawer Menu Button */}
+          <div className="flex items-center justify-self-start gap-2">
+            <button
+              id="drawer-open-btn"
+              type="button"
+              aria-label="Ana menüyü aç"
+              aria-expanded={drawerOpen}
+              aria-controls="site-nav-drawer"
+              onClick={() => void openDrawer()}
+              className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3 text-xs font-bold text-white fluid-transition hover:border-rose-400/60 hover:bg-rose-500/15"
+            >
+              <List size={17} weight="bold" className="text-rose-400" aria-hidden="true" />
+              <span className="tracking-wide">Menü</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenHubTab('picker')}
+              className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-slate-200 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white md:inline-flex"
+            >
+              <DiceFive size={15} weight="light" className="text-rose-400" aria-hidden="true" />
+              <span>Ne İzlesem?</span>
+            </button>
+          </div>
+
+          {/* CENTER: Iconic Centered AniVizyon Logo */}
+          <div className="flex items-center justify-self-center">
+            <a
+              href="#vitrin"
+              onClick={(e) => {
+                e.preventDefault()
+                setActiveSection('vitrin')
+                onNavigateHomeSection('vitrin')
+              }}
+              className="flex items-center hover:opacity-95"
+            >
+              <BrandLogo size="md" />
+            </a>
+          </div>
+
+          {/* RIGHT: Theme Picker Popover + Quick MyList Pill */}
+          <div className="flex items-center justify-self-end gap-1.5">
+            <button
+              type="button"
+              popoverTarget="theme-picker-popover"
+              popoverTargetAction="toggle"
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-2.5 text-xs font-semibold text-slate-100 fluid-transition hover:border-rose-400/55 hover:bg-rose-500/15"
+              title="Renk temasını değiştir"
+              aria-label="Tema seç"
+            >
+              <Palette size={15} weight="light" className="text-rose-400" aria-hidden="true" />
+              <span className="hidden sm:inline">Tema</span>
+            </button>
+
+            <div
+              ref={themePopoverRef}
+              id="theme-picker-popover"
+              popover="auto"
+              className="theme-popover"
+            >
+              <div className="mb-2 flex items-center justify-between px-2 pt-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Görünüm Teması
+                </span>
+                <span className="text-[10px] text-slate-500">4 Stil</span>
+              </div>
+              <div className="flex flex-col gap-1">
+                {SITE_THEMES.map((theme) => {
+                  const isSelected = siteTheme === theme.id
+                  return (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      aria-pressed={isSelected}
+                      onClick={() => {
+                        onSelectSiteTheme(theme.id)
+                        const pop = themePopoverRef.current
+                        if (pop && pop.matches(':popover-open')) {
+                          pop.hidePopover()
+                        }
+                      }}
+                      className={`flex w-full cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left fluid-transition ${
+                        isSelected
+                          ? 'border-rose-400/65 bg-rose-500/18 text-white'
+                          : 'border-transparent bg-white/[0.025] text-slate-200 hover:border-white/15 hover:bg-white/[0.07]'
+                      }`}
+                    >
+                      <span className="flex shrink-0 items-center -space-x-1" aria-hidden="true">
+                        {theme.swatches.map((hex, i) => (
+                          <span
+                            key={i}
+                            className="h-4 w-4 rounded-full border border-white/25 shadow-sm"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-bold">{theme.label}</span>
+                        <span className="block truncate text-[10px] text-slate-400">
+                          {theme.subtitle}
+                        </span>
+                      </span>
+                      {isSelected && (
+                        <Check
+                          size={14}
+                          weight="bold"
+                          className="shrink-0 text-rose-400"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              aria-current={
+                activeView === 'hub' && activeHubTab === 'mylist' ? 'page' : undefined
+              }
+              onClick={() => onOpenHubTab('mylist')}
+              className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold fluid-transition ${
+                activeView === 'hub' && activeHubTab === 'mylist'
+                  ? 'border-rose-400 bg-rose-500/25 text-white shadow-[0_0_16px_rgba(251,191,36,0.22)]'
+                  : 'border-white/15 bg-white/[0.05] text-slate-100 hover:border-rose-400/55 hover:bg-rose-500/15'
+              }`}
+            >
+              <ListChecks size={15} weight="light" className="text-rose-400" aria-hidden="true" />
+              <span className="hidden sm:inline">Listem</span>
+              <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                {myListCount}
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* LEFT SLIDE-OUT NAVIGATION DRAWER (<dialog> modal + scroll-snap per navigation-drawer guide) */}
+      <dialog
+        ref={drawerRef}
+        id="site-nav-drawer"
+        className="nav-drawer"
+        aria-label="AniVizyon gezinme menüsü"
+      >
+        <div ref={scrollerRef} className="nav-drawer-scroller">
+          <nav ref={sheetRef} className="nav-drawer-sheet" aria-label="Yan gezinme menüsü">
+            {/* Drawer Header */}
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
+              <a
+                href="#vitrin"
+                onClick={(e) => {
+                  e.preventDefault()
+                  handleSelectHomeSection('vitrin')
+                }}
+                className="flex items-center"
+              >
+                <BrandLogo size="sm" />
+              </a>
+              <button
+                type="button"
+                autoFocus
+                onClick={closeDrawer}
+                aria-label="Menüyü kapat"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/[0.05] text-slate-300 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white"
+              >
+                <X size={15} weight="bold" aria-hidden="true" />
+              </button>
+            </div>
+
+            {/* Drawer Body */}
+            <div className="flex flex-1 flex-col gap-5 overflow-y-auto px-3.5 py-4">
+              {/* Section 1: Home Sections */}
+              <div>
+                <p className="mb-2 px-2.5 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+                  Ana Sayfa
+                </p>
+                <ul className="flex flex-col gap-1">
+                  {HOME_NAV_ITEMS.map((item) => {
+                    const Icon = item.icon
+                    const isCurrent = activeView === 'home' && activeSection === item.id
+                    return (
+                      <li key={item.id}>
+                        <button
+                          type="button"
+                          aria-current={isCurrent ? 'page' : undefined}
+                          onClick={() => handleSelectHomeSection(item.id)}
+                          className="drawer-nav-item cursor-pointer text-left"
+                        >
+                          <Icon
+                            size={16}
+                            weight={isCurrent ? 'fill' : 'light'}
+                            className={isCurrent ? 'text-rose-400' : 'text-slate-400'}
+                            aria-hidden="true"
+                          />
+                          <span>{item.label}</span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+
+              {/* Section 2: Discovery Hub Tabs */}
+              <div>
+                <p className="mb-2 px-2.5 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">
+                  Keşif &amp; Takip Merkezi
+                </p>
+                <ul className="flex flex-col gap-1">
+                  {HUB_NAV_ITEMS.map((tab) => {
+                    const Icon = tab.icon
+                    const isCurrent = activeView === 'hub' && activeHubTab === tab.id
+                    return (
+                      <li key={tab.id}>
+                        <button
+                          type="button"
+                          aria-current={isCurrent ? 'page' : undefined}
+                          onClick={() => handleSelectHubTab(tab.id)}
+                          className="drawer-nav-item cursor-pointer text-left"
+                        >
+                          <Icon
+                            size={16}
+                            weight={isCurrent ? 'fill' : 'light'}
+                            className={isCurrent ? 'text-rose-400' : 'text-slate-400'}
+                            aria-hidden="true"
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-center justify-between gap-2">
+                              <span className="truncate">{tab.label}</span>
+                              {tab.id === 'mylist' && (
+                                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
+                                  {myListCount}
+                                </span>
+                              )}
+                            </span>
+                            <span className="block truncate text-[10.5px] font-normal text-slate-400">
+                              {tab.sub}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            </div>
+
+            {/* Drawer Footer: Quick Toggles (Snow + 16+ Filter + Quick Themes) */}
+            <div className="border-t border-white/10 bg-black/35 px-3.5 py-3.5">
+              <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                Hızlı Ayarlar
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={onToggleSnow}
+                  aria-pressed={snowEnabled}
+                  className={`inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold fluid-transition ${
+                    snowEnabled
+                      ? 'border-cyan-400/45 bg-cyan-500/20 text-cyan-100'
+                      : 'border-white/12 bg-white/[0.04] text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <Snowflake size={14} weight="light" aria-hidden="true" />
+                  <span>{snowEnabled ? 'Kar Açık' : 'Kar Kapalı'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={onToggleSafeMode}
+                  aria-pressed={safeMode}
+                  className={`inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold fluid-transition ${
+                    safeMode
+                      ? 'border-sky-400/45 bg-sky-500/20 text-sky-100'
+                      : 'border-rose-400/35 bg-rose-500/15 text-rose-100'
+                  }`}
+                >
+                  {safeMode ? (
+                    <EyeSlash size={14} weight="light" aria-hidden="true" />
+                  ) : (
+                    <Eye size={14} weight="light" aria-hidden="true" />
+                  )}
+                  <span>{safeMode ? '16+ Blur' : '16+ Açık'}</span>
+                </button>
+              </div>
+            </div>
+          </nav>
+        </div>
+      </dialog>
+    </>
+  )
+})

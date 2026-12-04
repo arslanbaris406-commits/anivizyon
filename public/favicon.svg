@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="avBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+    <linearGradient id="avShine" x1="12" y1="6" x2="48" y2="42" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="#000000" />
+  <rect x="3" y="3" width="58" height="58" rx="15" fill="url(#avBg)" />
+  <rect x="3" y="3" width="58" height="58" rx="15" fill="url(#avShine)" />
+  <rect x="3.75" y="3.75" width="56.5" height="56.5" rx="14.25" stroke="#fde68a" stroke-opacity="0.4" stroke-width="1.5" />
+  <path d="M32 13L50 47H41.4L32 28.4L22.6 47H14L32 13Z" fill="#000000" />
+  <path d="M25.2 38.5L32 51L38.8 38.5H33.9L32 42.3L30.1 38.5H25.2Z" fill="#ffffff" fill-opacity="0.92" />
+  <path d="M29.6 32.2L36.2 35.8L29.6 39.4V32.2Z" fill="#ffffff" />
+</svg>
