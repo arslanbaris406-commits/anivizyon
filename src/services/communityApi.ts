@@ -1,10 +1,13 @@
 import type { AnimeItem, CommunityComment, VibeTagId } from '../types/anime'
 
 export interface SharedCommunitySnapshot {
+  mySessionKey?: string
+  storageMode?: 'upstash-redis' | 'local-json' | 'ephemeral-tmp'
   pollVoters: Record<string, string[]>
   pollCustomAnime?: Record<string, Partial<AnimeItem>>
   vibeVoters: Record<string, Partial<Record<VibeTagId, string[]>>>
   comments: CommunityComment[]
+  error?: string
 }
 
 const VOTER_TOKEN_KEY = 'anivizyon_voter_token_v1'
@@ -24,12 +27,30 @@ export function getOrCreateVoterToken(): string {
   }
 }
 
+async function parseSnapshotResponse(res: Response): Promise<SharedCommunitySnapshot | null> {
+  try {
+    const data = (await res.json()) as SharedCommunitySnapshot
+    if (!res.ok) {
+      return {
+        pollVoters: {},
+        vibeVoters: {},
+        comments: [],
+        error: data?.error || 'İşlem gerçekleştirilemedi.',
+      }
+    }
+    return data
+  } catch {
+    return null
+  }
+}
+
 export async function fetchSharedCommunity(
   background = false,
 ): Promise<SharedCommunitySnapshot | null> {
   try {
     const init: RequestInit & { priority?: 'low' | 'high' | 'auto' } = {
       cache: 'no-store',
+      credentials: 'same-origin',
     }
     if (background) {
       init.priority = 'low'
@@ -44,7 +65,7 @@ export async function fetchSharedCommunity(
 
 export async function toggleSharedPollVote(
   animeId: number,
-  voterId: string,
+  _voterId: string,
   anime?: AnimeItem,
 ): Promise<SharedCommunitySnapshot | null> {
   try {
@@ -68,11 +89,11 @@ export async function toggleSharedPollVote(
       : undefined
     const res = await fetch('/api/community/poll', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ animeId, voterId, anime: compactAnime }),
+      body: JSON.stringify({ animeId, anime: compactAnime }),
     })
-    if (!res.ok) return null
-    return (await res.json()) as SharedCommunitySnapshot
+    return await parseSnapshotResponse(res)
   } catch {
     return null
   }
@@ -81,16 +102,16 @@ export async function toggleSharedPollVote(
 export async function toggleSharedVibeVote(
   animeId: number,
   vibe: VibeTagId,
-  voterId: string,
+  _voterId: string,
 ): Promise<SharedCommunitySnapshot | null> {
   try {
     const res = await fetch('/api/community/vibe', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ animeId, vibe, voterId }),
+      body: JSON.stringify({ animeId, vibe }),
     })
-    if (!res.ok) return null
-    return (await res.json()) as SharedCommunitySnapshot
+    return await parseSnapshotResponse(res)
   } catch {
     return null
   }
@@ -108,11 +129,18 @@ export async function postSharedComment(payload: {
   try {
     const res = await fetch('/api/community/comment', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        animeId: payload.animeId,
+        author: payload.author,
+        text: payload.text,
+        vibe: payload.vibe,
+        isSpoiler: payload.isSpoiler,
+        createdAt: payload.createdAt,
+      }),
     })
-    if (!res.ok) return null
-    return (await res.json()) as SharedCommunitySnapshot
+    return await parseSnapshotResponse(res)
   } catch {
     return null
   }
@@ -120,16 +148,16 @@ export async function postSharedComment(payload: {
 
 export async function deleteSharedComment(
   commentId: string,
-  authorToken: string,
+  _authorToken: string,
 ): Promise<SharedCommunitySnapshot | null> {
   try {
     const res = await fetch('/api/community/comment', {
       method: 'DELETE',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ commentId, authorToken }),
+      body: JSON.stringify({ commentId }),
     })
-    if (!res.ok) return null
-    return (await res.json()) as SharedCommunitySnapshot
+    return await parseSnapshotResponse(res)
   } catch {
     return null
   }

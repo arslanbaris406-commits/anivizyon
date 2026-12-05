@@ -112,6 +112,7 @@ export interface CommunityComment {
   animeId: number
   author: string
   authorToken?: string
+  isMine?: boolean
   text: string
   vibe: VibeTagId
   isSpoiler?: boolean

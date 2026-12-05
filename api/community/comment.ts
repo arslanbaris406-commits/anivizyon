@@ -1,42 +1,89 @@
+import crypto from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import {
   readCommunityStore,
+  toPublicCommunitySnapshot,
   writeCommunityStore,
   type StoredComment,
 } from '../_lib/communityStore.ts'
 import { readJsonBody, sendJson } from '../_lib/http.ts'
+import {
+  ALLOWED_VIBE_TAGS,
+  applySecurityHeaders,
+  assertSameOrigin,
+  checkRateLimit,
+  getClientIp,
+  resolveOrIssueVoterSession,
+  sanitizePlainText,
+} from '../_lib/security.ts'
 
 export default async function handler(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
+  applySecurityHeaders(res)
+
+  if (req.method !== 'POST' && req.method !== 'DELETE') {
+    sendJson(res, 405, { error: 'Method not allowed' })
+    return
+  }
+
+  if (!assertSameOrigin(req)) {
+    sendJson(res, 403, { error: 'Cross-origin request blocked' })
+    return
+  }
+
+  const sessionHash = resolveOrIssueVoterSession(req, res)
+  const ip = getClientIp(req)
+
   try {
     if (req.method === 'POST') {
+      const rl = await checkRateLimit(`comment:${ip}:${sessionHash}`, 4, 60)
+      if (!rl.allowed) {
+        sendJson(res, 429, { error: 'Spam koruması: Yorum göndermek için biraz bekle.' })
+        return
+      }
+
       const body = await readJsonBody(req)
       const animeId = Number(body.animeId)
-      const author =
-        typeof body.author === 'string' && body.author.trim()
-          ? body.author.trim().slice(0, 32)
-          : 'Misafir İzleyici'
-      const authorToken =
-        typeof body.authorToken === 'string' ? body.authorToken.slice(0, 64) : ''
-      const text = typeof body.text === 'string' ? body.text.trim().slice(0, 280) : ''
-      const vibe = typeof body.vibe === 'string' ? body.vibe.slice(0, 24) : 'hikaye'
+      const author = sanitizePlainText(body.author, 32) || 'Misafir İzleyici'
+      const text = sanitizePlainText(body.text, 280)
+      const rawVibe = typeof body.vibe === 'string' ? body.vibe.trim() : 'hikaye'
+      const vibe = ALLOWED_VIBE_TAGS.has(rawVibe) ? rawVibe : 'hikaye'
       const isSpoiler = Boolean(body.isSpoiler)
-      const createdAt =
-        typeof body.createdAt === 'string' ? body.createdAt.slice(0, 32) : 'Az önce'
+      const createdAt = sanitizePlainText(body.createdAt, 32) || 'Az önce'
 
-      if (!Number.isFinite(animeId) || !text || !authorToken) {
+      if (
+        !Number.isInteger(animeId) ||
+        animeId <= 0 ||
+        animeId > 10_000_000 ||
+        text.length < 2
+      ) {
         sendJson(res, 400, { error: 'Invalid comment payload' })
         return
       }
 
       const store = await readCommunityStore()
+
+      // Duplicate anti-spam check across recent comments on the same anime
+      const duplicate = store.comments
+        .slice(0, 20)
+        .some(
+          (c) =>
+            c.animeId === animeId &&
+            c.authorToken === sessionHash &&
+            c.text.toLowerCase() === text.toLowerCase(),
+        )
+      if (duplicate) {
+        sendJson(res, 409, { error: 'Bu yorumu az önce zaten paylaştın.' })
+        return
+      }
+
       const newComment: StoredComment = {
-        id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `c-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
         animeId,
         author,
-        authorToken,
+        authorToken: sessionHash,
         text,
         vibe,
         isSpoiler,
@@ -44,30 +91,38 @@ export default async function handler(
       }
       store.comments = [newComment, ...store.comments].slice(0, 300)
       await writeCommunityStore(store)
-      sendJson(res, 200, store)
+      sendJson(res, 200, toPublicCommunitySnapshot(store, sessionHash))
       return
     }
 
-    if (req.method === 'DELETE') {
-      const body = await readJsonBody(req)
-      const commentId = typeof body.commentId === 'string' ? body.commentId : ''
-      const authorToken =
-        typeof body.authorToken === 'string' ? body.authorToken.slice(0, 64) : ''
-      if (!commentId || !authorToken) {
-        sendJson(res, 400, { error: 'Invalid delete payload' })
-        return
-      }
-
-      const store = await readCommunityStore()
-      store.comments = store.comments.filter(
-        (c) => !(c.id === commentId && c.authorToken === authorToken),
-      )
-      await writeCommunityStore(store)
-      sendJson(res, 200, store)
+    // DELETE: only the verified signed-cookie owner can delete their own comment!
+    const rl = await checkRateLimit(`delcomment:${ip}:${sessionHash}`, 15, 60)
+    if (!rl.allowed) {
+      sendJson(res, 429, { error: 'Çok hızlı işlem yapıyorsun, lütfen biraz bekle.' })
       return
     }
 
-    sendJson(res, 405, { error: 'Method not allowed' })
+    const body = await readJsonBody(req)
+    const commentId = sanitizePlainText(body.commentId, 64)
+    if (!commentId) {
+      sendJson(res, 400, { error: 'Invalid delete payload' })
+      return
+    }
+
+    const store = await readCommunityStore()
+    const target = store.comments.find((c) => c.id === commentId)
+    if (!target) {
+      sendJson(res, 404, { error: 'Comment not found' })
+      return
+    }
+    if (target.authorToken !== sessionHash) {
+      sendJson(res, 403, { error: 'Yalnızca kendi yorumunu silebilirsin.' })
+      return
+    }
+
+    store.comments = store.comments.filter((c) => c.id !== commentId)
+    await writeCommunityStore(store)
+    sendJson(res, 200, toPublicCommunitySnapshot(store, sessionHash))
   } catch {
     sendJson(res, 500, { error: 'Community store error' })
   }

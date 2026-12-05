@@ -146,6 +146,8 @@ function hydrateCompactPollAnime(raw: Partial<AnimeItem>): AnimeItem | null {
 
 export function App() {
   const [voterToken] = useState<string>(() => getOrCreateVoterToken())
+  const [serverSessionKey, setServerSessionKey] = useState<string | null>(null)
+  const effectiveSessionKey = serverSessionKey ?? voterToken
   const [seasonalItems, setSeasonalItems] = useState<AnimeItem[]>([])
   const [seasonalLoading, setSeasonalLoading] = useState(true)
 
@@ -237,10 +239,19 @@ export function App() {
   const applySharedSnapshot = useCallback(
     (snapshot: SharedCommunitySnapshot | null) => {
       if (!snapshot) return
+      if (snapshot.error) {
+        showToast(snapshot.error)
+        return
+      }
 
       const serialized = JSON.stringify(snapshot)
       if (serialized === lastSnapshotJsonRef.current) return
       lastSnapshotJsonRef.current = serialized
+
+      const activeKey = snapshot.mySessionKey || serverSessionKey || voterToken
+      if (snapshot.mySessionKey && snapshot.mySessionKey !== serverSessionKey) {
+        setServerSessionKey(snapshot.mySessionKey)
+      }
 
       setSharedPollVoters(snapshot.pollVoters ?? {})
       if (snapshot.pollCustomAnime && typeof snapshot.pollCustomAnime === 'object') {
@@ -259,7 +270,7 @@ export function App() {
       }
       const nextUserVotes: Record<number, boolean> = {}
       for (const [idStr, voters] of Object.entries(snapshot.pollVoters ?? {})) {
-        if (voters.includes(voterToken)) {
+        if (voters.includes(activeKey)) {
           nextUserVotes[Number(idStr)] = true
         }
       }
@@ -278,7 +289,7 @@ export function App() {
           const vk = vibeKey as VibeTagId
           const list = voters ?? []
           nextCounts[animeId][vk] = list.length
-          if (list.includes(voterToken)) {
+          if (list.includes(activeKey)) {
             nextUserVibes[animeId][vk] = true
           }
         }
@@ -290,7 +301,7 @@ export function App() {
         setComments(snapshot.comments)
       }
     },
-    [voterToken],
+    [serverSessionKey, voterToken, showToast],
   )
 
   useEffect(() => {
@@ -478,14 +489,14 @@ export function App() {
     return Array.from(map.values()).map((anime) => {
       const serverVoters = sharedPollVoters[String(anime.id)] ?? []
       const otherDevicesVotes = serverVoters.filter(
-        (v) => v !== voterToken,
+        (v) => v !== effectiveSessionKey,
       ).length
       return {
         anime,
         baseVotes: otherDevicesVotes,
       }
     })
-  }, [seasonalItems, customPollAnimes, sharedPollVoters, voterToken])
+  }, [seasonalItems, customPollAnimes, sharedPollVoters, effectiveSessionKey])
 
   const pollLeader = useMemo(() => {
     if (pollCandidates.length === 0) return null
@@ -781,7 +792,7 @@ export function App() {
         id: `c-${Date.now()}`,
         animeId,
         author,
-        authorToken: voterToken,
+        isMine: true,
         text,
         vibe,
         isSpoiler,

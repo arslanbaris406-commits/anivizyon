@@ -534,7 +534,9 @@ export function AnimeDetailModal({
                       Nerede İzlenir? (Resmi)
                     </h2>
                     <div className="mt-2 flex flex-col gap-1.5">
-                      {displayAnime.externalLinks.map((link) => (
+                      {displayAnime.externalLinks
+                        .filter((link) => /^https:\/\//i.test(link.url))
+                        .map((link) => (
                         <a
                           key={link.url}
                           href={link.url}
@@ -696,7 +698,9 @@ export function AnimeDetailModal({
                     </div>
                   )}
 
-                  {showTrailer && displayAnime.trailerId && (
+                  {showTrailer &&
+                    displayAnime.trailerId &&
+                    /^[A-Za-z0-9_-]{6,20}$/.test(displayAnime.trailerId) && (
                     <div className="overflow-hidden rounded-xl border border-white/15 bg-black shadow-xl">
                       <iframe
                         title={`${getDisplayTitle(displayAnime)} resmi fragman`}
@@ -885,7 +889,9 @@ export function AnimeDetailModal({
                         </p>
                       ) : (
                         animeComments.map((comment) => {
-                          const isMine = comment.authorToken === voterToken
+                          const isMine =
+                            comment.isMine ??
+                            (Boolean(comment.authorToken) && comment.authorToken === voterToken)
                           const isHiddenSpoiler =
                             Boolean(comment.isSpoiler) && !revealedSpoilers[comment.id]
                           return (

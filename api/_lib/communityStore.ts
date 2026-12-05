@@ -13,6 +13,17 @@ export interface StoredComment {
   createdAt: string
 }
 
+export interface PublicComment {
+  id: string
+  animeId: number
+  author: string
+  isMine: boolean
+  text: string
+  vibe: string
+  isSpoiler?: boolean
+  createdAt: string
+}
+
 export interface StoredPollAnime {
   id: number
   title: { romaji: string; english: string | null; native: string | null }
@@ -37,6 +48,15 @@ export interface CommunityStore {
   comments: StoredComment[]
 }
 
+export interface PublicCommunitySnapshot {
+  mySessionKey: string
+  storageMode: 'upstash-redis' | 'local-json' | 'ephemeral-tmp'
+  pollVoters: Record<string, string[]>
+  pollCustomAnime: Record<string, StoredPollAnime>
+  vibeVoters: Record<string, Record<string, string[]>>
+  comments: PublicComment[]
+}
+
 export const DEFAULT_STORE: CommunityStore = {
   pollVoters: {},
   pollCustomAnime: {},
@@ -45,8 +65,13 @@ export const DEFAULT_STORE: CommunityStore = {
 }
 
 const TMP_DATA_FILE = path.join(os.tmpdir(), 'anivizyon-community.json')
-const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/+$/, '') || ''
-const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || ''
+export const UPSTASH_URL = (
+  process.env.UPSTASH_REDIS_REST_URL ||
+  process.env.KV_REST_API_URL ||
+  ''
+).replace(/\/+$/, '')
+export const UPSTASH_TOKEN =
+  process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || ''
 export const HAS_UPSTASH = Boolean(UPSTASH_URL && UPSTASH_TOKEN)
 const UPSTASH_STORE_KEY = 'anivizyon:community:v1'
 
@@ -120,4 +145,33 @@ export async function writeCommunityStore(store: CommunityStore): Promise<void> 
     }
   }
   writeTmpStore(store)
+}
+
+/**
+ * Strips raw authorToken / internal fields before returning JSON to the client so
+ * no visitor can inspect or steal another user's identity token to delete comments.
+ */
+export function toPublicCommunitySnapshot(
+  store: CommunityStore,
+  sessionHash: string,
+): PublicCommunitySnapshot {
+  const publicComments: PublicComment[] = store.comments.map((c) => ({
+    id: c.id,
+    animeId: c.animeId,
+    author: c.author,
+    isMine: Boolean(c.authorToken) && c.authorToken === sessionHash,
+    text: c.text,
+    vibe: c.vibe,
+    isSpoiler: c.isSpoiler,
+    createdAt: c.createdAt,
+  }))
+
+  return {
+    mySessionKey: sessionHash,
+    storageMode: HAS_UPSTASH ? 'upstash-redis' : 'ephemeral-tmp',
+    pollVoters: store.pollVoters,
+    pollCustomAnime: store.pollCustomAnime,
+    vibeVoters: store.vibeVoters,
+    comments: publicComments,
+  }
 }

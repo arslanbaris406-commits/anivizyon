@@ -1,57 +1,37 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import path from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
-
-interface StoredComment {
-  id: string
-  animeId: number
-  author: string
-  authorToken: string
-  text: string
-  vibe: string
-  isSpoiler?: boolean
-  createdAt: string
-}
-
-interface StoredPollAnime {
-  id: number
-  title: { romaji: string; english: string | null; native: string | null }
-  coverImage: string
-  bannerImage: string | null
-  averageScore: number | null
-  popularity: number
-  episodes: number | null
-  duration: number | null
-  format: string | null
-  status: string | null
-  seasonYear: number | null
-  genres: string[]
-  studios: string[]
-  isEcchi: boolean
-}
-
-interface CommunityStore {
-  pollVoters: Record<string, string[]>
-  pollCustomAnime: Record<string, StoredPollAnime>
-  vibeVoters: Record<string, Record<string, string[]>>
-  comments: StoredComment[]
-}
-
-const DEFAULT_STORE: CommunityStore = {
-  pollVoters: {},
-  pollCustomAnime: {},
-  vibeVoters: {},
-  comments: [],
-}
+import {
+  DEFAULT_STORE,
+  HAS_UPSTASH,
+  toPublicCommunitySnapshot,
+  UPSTASH_TOKEN,
+  UPSTASH_URL,
+  type CommunityStore,
+  type StoredComment,
+  type StoredPollAnime,
+} from './api/_lib/communityStore.ts'
+import { readJsonBody, sendJson } from './api/_lib/http.ts'
+import { fetchThemesServerSide } from './api/_lib/malThemes.ts'
+import {
+  ALLOWED_IMAGE_HOSTS,
+  ALLOWED_VIBE_TAGS,
+  applySecurityHeaders,
+  assertSameOrigin,
+  checkRateLimit,
+  getClientIp,
+  resolveOrIssueVoterSession,
+  sanitizeAniListImageUrl,
+  sanitizePlainText,
+} from './api/_lib/security.ts'
 
 const DATA_FILE = path.resolve(process.cwd(), 'server-data', 'community.json')
-const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL?.replace(/\/+$/, '') || ''
-const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || ''
-const HAS_UPSTASH = Boolean(UPSTASH_URL && UPSTASH_TOKEN)
 const UPSTASH_STORE_KEY = 'anivizyon:community:v1'
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 function normalizeStore(parsed: Partial<CommunityStore> | null | undefined): CommunityStore {
   return {
@@ -70,8 +50,7 @@ function readLocalCommunityStore(): CommunityStore {
       return structuredClone(DEFAULT_STORE)
     }
     const raw = fs.readFileSync(DATA_FILE, 'utf8')
-    const parsed = JSON.parse(raw) as Partial<CommunityStore>
-    return normalizeStore(parsed)
+    return normalizeStore(JSON.parse(raw) as Partial<CommunityStore>)
   } catch {
     return structuredClone(DEFAULT_STORE)
   }
@@ -99,7 +78,7 @@ async function readCommunityStore(): Promise<CommunityStore> {
         return structuredClone(DEFAULT_STORE)
       }
     } catch {
-      // Fall back to local store if Upstash is temporarily unreachable
+      // Fall back to local store
     }
   }
   return readLocalCommunityStore()
@@ -125,141 +104,18 @@ async function writeCommunityStore(store: CommunityStore): Promise<void> {
   writeLocalCommunityStore(store)
 }
 
-function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    let total = 0
-    req.on('data', (chunk: Buffer) => {
-      total += chunk.length
-      if (total > 32 * 1024) {
-        reject(new Error('Body too large'))
-        return
-      }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      try {
-        const text = Buffer.concat(chunks).toString('utf8')
-        resolve(text ? (JSON.parse(text) as Record<string, unknown>) : {})
-      } catch {
-        reject(new Error('Invalid JSON'))
-      }
-    })
-    req.on('error', reject)
-  })
-}
-
-function sendJson(res: ServerResponse, status: number, payload: unknown): void {
-  res.statusCode = status
-  res.setHeader('Content-Type', 'application/json; charset=utf-8')
-  res.setHeader('Cache-Control', 'no-store')
-  res.end(JSON.stringify(payload))
-}
-
-const ALLOWED_IMAGE_HOSTS = new Set(['s4.anilist.co', 's1.anilist.co', 's2.anilist.co', 's3.anilist.co'])
-const themesServerCache = new Map<number, { openings: string[]; endings: string[] }>()
-
-function decodeHtmlEntities(input: string): string {
-  return input
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;/g, "'")
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) =>
-      String.fromCodePoint(Number.parseInt(hex, 16)),
-    )
-    .replace(/&#(\d+);/g, (_, dec: string) =>
-      String.fromCodePoint(Number.parseInt(dec, 10)),
-    )
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-function extractMalThemeSection(htmlSlice: string): string[] {
-  const results: string[] = []
-  const rowRegex = /<tr[\s\S]*?<\/tr>/gi
-  let rowMatch: RegExpExecArray | null
-  while ((rowMatch = rowRegex.exec(htmlSlice)) !== null) {
-    const row = rowMatch[0]
-    const titleMatch = row.match(/<span class="theme-song-title">([\s\S]*?)<\/span>/i)
-    if (!titleMatch) continue
-    const rawTitle = decodeHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, ''))
-    if (!rawTitle) continue
-    const artistMatch = row.match(/<span class="theme-song-artist">([\s\S]*?)<\/span>/i)
-    const rawArtist = artistMatch
-      ? decodeHtmlEntities(artistMatch[1].replace(/<[^>]+>/g, ''))
-      : ''
-    const cleanedTitle = rawTitle.replace(/^"|"$/g, '').trim()
-    const cleanedArtist = rawArtist.replace(/^by\s+/i, '').trim()
-    const formatted = cleanedArtist
-      ? `"${cleanedTitle}" by ${cleanedArtist}`
-      : `"${cleanedTitle}"`
-    if (!results.includes(formatted)) {
-      results.push(formatted)
-    }
-  }
-  return results
-}
-
-async function fetchThemesServerSide(
-  malId: number,
-): Promise<{ openings: string[]; endings: string[] }> {
-  const cached = themesServerCache.get(malId)
-  if (cached) return cached
-
-  // 1) Primary: MyAnimeList anime page structured theme-song blocks (fast & reliable)
-  try {
-    const res = await fetch(`https://myanimelist.net/anime/${malId}`, {
-      headers: {
-        Accept: 'text/html',
-        'User-Agent': 'AniVizyon/1.0',
-      },
-      signal: AbortSignal.timeout(7000),
-    })
-    if (res.ok) {
-      const html = await res.text()
-      const opIdx = html.indexOf('js-theme-songs opnening')
-      const edIdx = html.indexOf('js-theme-songs ending')
-      const opSlice =
-        opIdx >= 0
-          ? html.slice(opIdx, edIdx > opIdx ? edIdx : opIdx + 40_000)
-          : ''
-      const edEndMarker =
-        edIdx >= 0 ? html.indexOf('</table>', edIdx) : -1
-      const edSlice =
-        edIdx >= 0
-          ? html.slice(edIdx, edEndMarker > edIdx ? edEndMarker + 8 : edIdx + 30_000)
-          : ''
-
-      const openings = extractMalThemeSection(opSlice)
-      const endings = extractMalThemeSection(edSlice)
-      const result = { openings, endings }
-      if (themesServerCache.size >= 500) {
-        const oldestKey = themesServerCache.keys().next().value
-        if (oldestKey !== undefined) themesServerCache.delete(oldestKey)
-      }
-      themesServerCache.set(malId, result)
-      return result
-    }
-  } catch {
-    // Return empty cleanly without stalling 5s on unreachable mirrors
-  }
-
-  return { openings: [], endings: [] }
-}
-
 function createCommunityMiddleware() {
   return async (
     req: IncomingMessage,
     res: ServerResponse,
     next: (err?: unknown) => void,
   ) => {
+    applySecurityHeaders(res)
+
     const reqUrl = req.url ?? ''
     const cleanPath = reqUrl.split('?')[0]
 
-    // Dynamic host-aware SEO endpoints (Google Search Console & crawlers)
+    // Dynamic host-aware SEO endpoints
     if (req.method === 'GET' && (cleanPath === '/robots.txt' || cleanPath === '/sitemap.xml')) {
       const protoHeader = req.headers['x-forwarded-proto']
       const proto = typeof protoHeader === 'string' ? protoHeader.split(',')[0].trim() : 'https'
@@ -294,21 +150,25 @@ function createCommunityMiddleware() {
       sendJson(res, 200, {
         ok: true,
         storage: HAS_UPSTASH ? 'upstash-redis' : 'local-json',
+        security: 'hmac-cookie+csrf+ratelimit',
       })
       return
     }
 
-    // Same-origin Opening/Ending themes endpoint (Jikan v4 + AnimeThemes fallback)
-    if (req.method === 'GET' && reqUrl.startsWith('/api/anime-themes')) {
+    if (req.method === 'GET' && cleanPath === '/api/anime-themes') {
+      const rl = await checkRateLimit(`themes:${getClientIp(req)}`, 60, 60)
+      if (!rl.allowed) {
+        sendJson(res, 429, { openings: [], endings: [] })
+        return
+      }
       try {
         const parsed = new URL(reqUrl, 'http://localhost')
         const malId = Number(parsed.searchParams.get('malId'))
-        if (!Number.isInteger(malId) || malId <= 0) {
+        if (!Number.isInteger(malId) || malId <= 0 || malId > 10_000_000) {
           sendJson(res, 400, { openings: [], endings: [] })
           return
         }
-        const themes = await fetchThemesServerSide(malId)
-        sendJson(res, 200, themes)
+        sendJson(res, 200, await fetchThemesServerSide(malId))
         return
       } catch {
         sendJson(res, 200, { openings: [], endings: [] })
@@ -316,25 +176,49 @@ function createCommunityMiddleware() {
       }
     }
 
-    // Allowlisted same-origin image proxy for CORS-clean Top 10 PNG canvas export
-    if (req.method === 'GET' && reqUrl.startsWith('/api/img-proxy')) {
+    if (req.method === 'GET' && cleanPath === '/api/img-proxy') {
+      const rl = await checkRateLimit(`img:${getClientIp(req)}`, 90, 60)
+      if (!rl.allowed) {
+        res.statusCode = 429
+        res.end('Too many requests')
+        return
+      }
       try {
         const parsed = new URL(reqUrl, 'http://localhost')
         const target = parsed.searchParams.get('url') ?? ''
         const targetUrl = new URL(target)
-        if (targetUrl.protocol !== 'https:' || !ALLOWED_IMAGE_HOSTS.has(targetUrl.hostname)) {
+        if (
+          targetUrl.protocol !== 'https:' ||
+          targetUrl.port !== '' ||
+          targetUrl.username !== '' ||
+          targetUrl.password !== '' ||
+          !ALLOWED_IMAGE_HOSTS.has(targetUrl.hostname)
+        ) {
           res.statusCode = 400
           res.end('Disallowed image host')
           return
         }
-        const upstream = await fetch(targetUrl.toString())
+        const upstream = await fetch(targetUrl.toString(), {
+          redirect: 'error',
+          signal: AbortSignal.timeout(7000),
+        })
         if (!upstream.ok) {
           res.statusCode = upstream.status
           res.end('Upstream error')
           return
         }
-        const contentType = upstream.headers.get('content-type') || 'image/jpeg'
+        const contentType = upstream.headers.get('content-type') || ''
+        if (!contentType.startsWith('image/')) {
+          res.statusCode = 400
+          res.end('Invalid content type')
+          return
+        }
         const buffer = Buffer.from(await upstream.arrayBuffer())
+        if (buffer.length > MAX_IMAGE_BYTES) {
+          res.statusCode = 413
+          res.end('Image too large')
+          return
+        }
         res.statusCode = 200
         res.setHeader('Content-Type', contentType)
         res.setHeader('Cache-Control', 'public, max-age=86400')
@@ -347,130 +231,217 @@ function createCommunityMiddleware() {
       }
     }
 
-    if (!reqUrl.startsWith('/api/community')) {
+    if (!cleanPath.startsWith('/api/community')) {
       next()
       return
     }
 
-    const pathname = reqUrl.split('?')[0]
+    if ((req.method === 'POST' || req.method === 'DELETE') && !assertSameOrigin(req)) {
+      sendJson(res, 403, { error: 'Cross-origin request blocked' })
+      return
+    }
+
+    const sessionHash = resolveOrIssueVoterSession(req, res)
+    const ip = getClientIp(req)
 
     try {
-      if (req.method === 'GET' && pathname === '/api/community') {
-        sendJson(res, 200, await readCommunityStore())
+      if (req.method === 'GET' && cleanPath === '/api/community') {
+        const store = await readCommunityStore()
+        sendJson(res, 200, {
+          ...toPublicCommunitySnapshot(store, sessionHash),
+          storageMode: HAS_UPSTASH ? 'upstash-redis' : 'local-json',
+        })
         return
       }
 
-      if (req.method === 'POST' && pathname === '/api/community/poll') {
+      if (req.method === 'POST' && cleanPath === '/api/community/poll') {
+        const rl = await checkRateLimit(`poll:${ip}:${sessionHash}`, 30, 60)
+        if (!rl.allowed) {
+          sendJson(res, 429, { error: 'Çok hızlı işlem yapıyorsun, lütfen biraz bekle.' })
+          return
+        }
+
         const body = await readJsonBody(req)
-        const animeId = String(Number(body.animeId))
-        const voterId = typeof body.voterId === 'string' ? body.voterId.slice(0, 64) : ''
-        if (!animeId || animeId === 'NaN' || !voterId) {
+        const numericId = Number(body.animeId)
+        if (!Number.isInteger(numericId) || numericId <= 0 || numericId > 10_000_000) {
           sendJson(res, 400, { error: 'Invalid poll payload' })
           return
         }
+        const animeId = String(numericId)
+
         const store = await readCommunityStore()
         const existing = new Set(store.pollVoters[animeId] ?? [])
-        if (existing.has(voterId)) existing.delete(voterId)
-        else existing.add(voterId)
+        if (existing.has(sessionHash)) existing.delete(sessionHash)
+        else existing.add(sessionHash)
         store.pollVoters[animeId] = Array.from(existing)
 
         const rawAnime = body.anime as Partial<StoredPollAnime> | undefined
+        const safeCover = sanitizeAniListImageUrl(rawAnime?.coverImage)
         if (
           rawAnime &&
           typeof rawAnime === 'object' &&
-          Number(rawAnime.id) === Number(animeId) &&
+          Number(rawAnime.id) === numericId &&
           rawAnime.title &&
-          typeof rawAnime.coverImage === 'string'
+          safeCover
         ) {
+          const existingKeys = Object.keys(store.pollCustomAnime)
+          if (!store.pollCustomAnime[animeId] && existingKeys.length >= 100) {
+            delete store.pollCustomAnime[existingKeys[0]]
+          }
           store.pollCustomAnime[animeId] = {
-            id: Number(animeId),
+            id: numericId,
             title: {
-              romaji: String(rawAnime.title.romaji ?? '').slice(0, 140),
-              english: rawAnime.title.english ? String(rawAnime.title.english).slice(0, 140) : null,
-              native: rawAnime.title.native ? String(rawAnime.title.native).slice(0, 140) : null,
+              romaji: sanitizePlainText(rawAnime.title.romaji, 140) || 'Anime',
+              english: rawAnime.title.english
+                ? sanitizePlainText(rawAnime.title.english, 140) || null
+                : null,
+              native: rawAnime.title.native
+                ? sanitizePlainText(rawAnime.title.native, 140) || null
+                : null,
             },
-            coverImage: rawAnime.coverImage.slice(0, 320),
-            bannerImage: rawAnime.bannerImage ? String(rawAnime.bannerImage).slice(0, 320) : null,
-            averageScore: typeof rawAnime.averageScore === 'number' ? rawAnime.averageScore : null,
-            popularity: typeof rawAnime.popularity === 'number' ? rawAnime.popularity : 0,
-            episodes: typeof rawAnime.episodes === 'number' ? rawAnime.episodes : null,
-            duration: typeof rawAnime.duration === 'number' ? rawAnime.duration : null,
-            format: rawAnime.format ? String(rawAnime.format).slice(0, 24) : null,
-            status: rawAnime.status ? String(rawAnime.status).slice(0, 24) : null,
-            seasonYear: typeof rawAnime.seasonYear === 'number' ? rawAnime.seasonYear : null,
+            coverImage: safeCover,
+            bannerImage: sanitizeAniListImageUrl(rawAnime.bannerImage),
+            averageScore:
+              typeof rawAnime.averageScore === 'number' &&
+              rawAnime.averageScore >= 0 &&
+              rawAnime.averageScore <= 100
+                ? Math.round(rawAnime.averageScore)
+                : null,
+            popularity:
+              typeof rawAnime.popularity === 'number' && rawAnime.popularity >= 0
+                ? Math.round(rawAnime.popularity)
+                : 0,
+            episodes:
+              typeof rawAnime.episodes === 'number' && rawAnime.episodes >= 0
+                ? Math.round(rawAnime.episodes)
+                : null,
+            duration:
+              typeof rawAnime.duration === 'number' && rawAnime.duration >= 0
+                ? Math.round(rawAnime.duration)
+                : null,
+            format: rawAnime.format ? sanitizePlainText(rawAnime.format, 24) || null : null,
+            status: rawAnime.status ? sanitizePlainText(rawAnime.status, 24) || null : null,
+            seasonYear:
+              typeof rawAnime.seasonYear === 'number' &&
+              rawAnime.seasonYear >= 1950 &&
+              rawAnime.seasonYear <= 2035
+                ? Math.round(rawAnime.seasonYear)
+                : null,
             genres: Array.isArray(rawAnime.genres)
-              ? rawAnime.genres.slice(0, 6).map((g) => String(g).slice(0, 32))
+              ? rawAnime.genres
+                  .slice(0, 6)
+                  .map((g) => sanitizePlainText(g, 32))
+                  .filter(Boolean)
               : [],
             studios: Array.isArray(rawAnime.studios)
-              ? rawAnime.studios.slice(0, 3).map((s) => String(s).slice(0, 64))
+              ? rawAnime.studios
+                  .slice(0, 3)
+                  .map((s) => sanitizePlainText(s, 64))
+                  .filter(Boolean)
               : [],
             isEcchi: Boolean(rawAnime.isEcchi),
           }
         }
 
         await writeCommunityStore(store)
-        sendJson(res, 200, store)
+        sendJson(res, 200, {
+          ...toPublicCommunitySnapshot(store, sessionHash),
+          storageMode: HAS_UPSTASH ? 'upstash-redis' : 'local-json',
+        })
         return
       }
 
-      if (req.method === 'POST' && pathname === '/api/community/vibe') {
+      if (req.method === 'POST' && cleanPath === '/api/community/vibe') {
+        const rl = await checkRateLimit(`vibe:${ip}:${sessionHash}`, 30, 60)
+        if (!rl.allowed) {
+          sendJson(res, 429, { error: 'Çok hızlı işlem yapıyorsun, lütfen biraz bekle.' })
+          return
+        }
+
         const body = await readJsonBody(req)
-        const animeId = String(Number(body.animeId))
-        const vibe = typeof body.vibe === 'string' ? body.vibe.slice(0, 24) : ''
-        const voterId = typeof body.voterId === 'string' ? body.voterId.slice(0, 64) : ''
-        if (!animeId || animeId === 'NaN' || !vibe || !voterId) {
+        const numericId = Number(body.animeId)
+        const vibe = typeof body.vibe === 'string' ? body.vibe.trim() : ''
+        if (
+          !Number.isInteger(numericId) ||
+          numericId <= 0 ||
+          numericId > 10_000_000 ||
+          !ALLOWED_VIBE_TAGS.has(vibe)
+        ) {
           sendJson(res, 400, { error: 'Invalid vibe payload' })
           return
         }
+        const animeId = String(numericId)
+
         const store = await readCommunityStore()
         store.vibeVoters[animeId] ??= {}
-        const wasOnThisVibe = (store.vibeVoters[animeId][vibe] ?? []).includes(voterId)
+        const wasOnThisVibe = (store.vibeVoters[animeId][vibe] ?? []).includes(sessionHash)
 
-        // Single-choice per anime: remove voterId from every vibe tag on this anime first
         for (const tagKey of Object.keys(store.vibeVoters[animeId])) {
           store.vibeVoters[animeId][tagKey] = (store.vibeVoters[animeId][tagKey] ?? []).filter(
-            (id) => id !== voterId,
+            (id) => id !== sessionHash,
           )
         }
 
         if (!wasOnThisVibe) {
           store.vibeVoters[animeId][vibe] = [
             ...(store.vibeVoters[animeId][vibe] ?? []),
-            voterId,
+            sessionHash,
           ]
         }
 
         await writeCommunityStore(store)
-        sendJson(res, 200, store)
+        sendJson(res, 200, {
+          ...toPublicCommunitySnapshot(store, sessionHash),
+          storageMode: HAS_UPSTASH ? 'upstash-redis' : 'local-json',
+        })
         return
       }
 
-      if (req.method === 'POST' && pathname === '/api/community/comment') {
+      if (req.method === 'POST' && cleanPath === '/api/community/comment') {
+        const rl = await checkRateLimit(`comment:${ip}:${sessionHash}`, 4, 60)
+        if (!rl.allowed) {
+          sendJson(res, 429, { error: 'Spam koruması: Yorum göndermek için biraz bekle.' })
+          return
+        }
+
         const body = await readJsonBody(req)
         const animeId = Number(body.animeId)
-        const author =
-          typeof body.author === 'string' && body.author.trim()
-            ? body.author.trim().slice(0, 32)
-            : 'Misafir İzleyici'
-        const authorToken =
-          typeof body.authorToken === 'string' ? body.authorToken.slice(0, 64) : ''
-        const text = typeof body.text === 'string' ? body.text.trim().slice(0, 280) : ''
-        const vibe = typeof body.vibe === 'string' ? body.vibe.slice(0, 24) : 'hikaye'
+        const author = sanitizePlainText(body.author, 32) || 'Misafir İzleyici'
+        const text = sanitizePlainText(body.text, 280)
+        const rawVibe = typeof body.vibe === 'string' ? body.vibe.trim() : 'hikaye'
+        const vibe = ALLOWED_VIBE_TAGS.has(rawVibe) ? rawVibe : 'hikaye'
         const isSpoiler = Boolean(body.isSpoiler)
-        const createdAt =
-          typeof body.createdAt === 'string' ? body.createdAt.slice(0, 32) : 'Az önce'
+        const createdAt = sanitizePlainText(body.createdAt, 32) || 'Az önce'
 
-        if (!Number.isFinite(animeId) || !text || !authorToken) {
+        if (
+          !Number.isInteger(animeId) ||
+          animeId <= 0 ||
+          animeId > 10_000_000 ||
+          text.length < 2
+        ) {
           sendJson(res, 400, { error: 'Invalid comment payload' })
           return
         }
 
         const store = await readCommunityStore()
+        const duplicate = store.comments
+          .slice(0, 20)
+          .some(
+            (c) =>
+              c.animeId === animeId &&
+              c.authorToken === sessionHash &&
+              c.text.toLowerCase() === text.toLowerCase(),
+          )
+        if (duplicate) {
+          sendJson(res, 409, { error: 'Bu yorumu az önce zaten paylaştın.' })
+          return
+        }
+
         const newComment: StoredComment = {
-          id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: `c-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
           animeId,
           author,
-          authorToken,
+          authorToken: sessionHash,
           text,
           vibe,
           isSpoiler,
@@ -478,25 +449,44 @@ function createCommunityMiddleware() {
         }
         store.comments = [newComment, ...store.comments].slice(0, 300)
         await writeCommunityStore(store)
-        sendJson(res, 200, store)
+        sendJson(res, 200, {
+          ...toPublicCommunitySnapshot(store, sessionHash),
+          storageMode: HAS_UPSTASH ? 'upstash-redis' : 'local-json',
+        })
         return
       }
 
-      if (req.method === 'DELETE' && pathname === '/api/community/comment') {
+      if (req.method === 'DELETE' && cleanPath === '/api/community/comment') {
+        const rl = await checkRateLimit(`delcomment:${ip}:${sessionHash}`, 15, 60)
+        if (!rl.allowed) {
+          sendJson(res, 429, { error: 'Çok hızlı işlem yapıyorsun, lütfen biraz bekle.' })
+          return
+        }
+
         const body = await readJsonBody(req)
-        const commentId = typeof body.commentId === 'string' ? body.commentId : ''
-        const authorToken =
-          typeof body.authorToken === 'string' ? body.authorToken.slice(0, 64) : ''
-        if (!commentId || !authorToken) {
+        const commentId = sanitizePlainText(body.commentId, 64)
+        if (!commentId) {
           sendJson(res, 400, { error: 'Invalid delete payload' })
           return
         }
+
         const store = await readCommunityStore()
-        store.comments = store.comments.filter(
-          (c) => !(c.id === commentId && c.authorToken === authorToken),
-        )
+        const target = store.comments.find((c) => c.id === commentId)
+        if (!target) {
+          sendJson(res, 404, { error: 'Comment not found' })
+          return
+        }
+        if (target.authorToken !== sessionHash) {
+          sendJson(res, 403, { error: 'Yalnızca kendi yorumunu silebilirsin.' })
+          return
+        }
+
+        store.comments = store.comments.filter((c) => c.id !== commentId)
         await writeCommunityStore(store)
-        sendJson(res, 200, store)
+        sendJson(res, 200, {
+          ...toPublicCommunitySnapshot(store, sessionHash),
+          storageMode: HAS_UPSTASH ? 'upstash-redis' : 'local-json',
+        })
         return
       }
 
