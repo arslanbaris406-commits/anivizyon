@@ -162,3 +162,37 @@ export async function deleteSharedComment(
     return null
   }
 }
+
+const VISIT_DAY_KEY = 'anivizyon_visit_day_v1'
+
+/**
+ * Reports at most ONE real site visit per day per browser; F5 refreshes are ignored both locally and in Redis.
+ */
+export async function reportUniqueVisitOncePerDay(): Promise<void> {
+  try {
+    const todayTr = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Europe/Istanbul',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+
+    if (
+      sessionStorage.getItem(VISIT_DAY_KEY) === todayTr ||
+      localStorage.getItem(VISIT_DAY_KEY) === todayTr
+    ) {
+      return
+    }
+
+    sessionStorage.setItem(VISIT_DAY_KEY, todayTr)
+    localStorage.setItem(VISIT_DAY_KEY, todayTr)
+
+    await fetch('/api/stats', {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+    })
+  } catch {
+    // Ignore storage/network errors cleanly
+  }
+}

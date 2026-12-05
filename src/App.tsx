@@ -30,6 +30,7 @@ import {
   fetchSharedCommunity,
   getOrCreateVoterToken,
   postSharedComment,
+  reportUniqueVisitOncePerDay,
   toggleSharedPollVote,
   toggleSharedVibeVote,
   type SharedCommunitySnapshot,
@@ -305,6 +306,7 @@ export function App() {
   )
 
   useEffect(() => {
+    void reportUniqueVisitOncePerDay()
     let active = true
     const syncCommunity = async (background = false) => {
       const snapshot = await fetchSharedCommunity(background)

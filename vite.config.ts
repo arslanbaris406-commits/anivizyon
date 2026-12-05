@@ -17,6 +17,7 @@ import {
 } from './api/_lib/communityStore.ts'
 import { readJsonBody, sendJson } from './api/_lib/http.ts'
 import { fetchThemesServerSide } from './api/_lib/malThemes.ts'
+import statsHandler from './api/stats.ts'
 import {
   ALLOWED_IMAGE_HOSTS,
   ALLOWED_VIBE_TAGS,
@@ -143,6 +144,11 @@ function createCommunityMiddleware() {
           `  </url>\n` +
           `</urlset>\n`,
       )
+      return
+    }
+
+    if (cleanPath === '/api/stats') {
+      await statsHandler(req, res)
       return
     }
 

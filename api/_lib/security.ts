@@ -14,6 +14,7 @@ function getSessionSecret(): string {
 }
 
 const COOKIE_NAME = 'av_sid'
+const OWNER_COOKIE_NAME = 'av_owner'
 export const ALLOWED_VIBE_TAGS = new Set([
   'cerezlik',
   'hikaye',
@@ -246,4 +247,63 @@ export function applySecurityHeaders(res: ServerResponse): void {
     'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
   )
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
+}
+
+export function getOwnerRecoveryKey(): string {
+  return crypto
+    .createHmac('sha256', getSessionSecret())
+    .update('anivizyon-owner-recovery-v1')
+    .digest('hex')
+    .slice(0, 24)
+}
+
+export function isFounderSession(req: IncomingMessage): boolean {
+  const cookies = parseCookies(req.headers.cookie)
+  const val = cookies[OWNER_COOKIE_NAME]
+  if (!val) return false
+  const expected = signSessionId('founder-owner')
+  const valBuf = Buffer.from(val)
+  const expBuf = Buffer.from(expected)
+  if (valBuf.length !== expBuf.length) return false
+  return crypto.timingSafeEqual(valBuf, expBuf)
+}
+
+export function setFounderCookie(req: IncomingMessage, res: ServerResponse): void {
+  const sig = signSessionId('founder-owner')
+  const isHttps =
+    req.headers['x-forwarded-proto'] === 'https' ||
+    Boolean((req.socket as { encrypted?: boolean }).encrypted)
+  const attrs = [
+    `${OWNER_COOKIE_NAME}=${sig}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=315360000',
+    ...(isHttps ? ['Secure'] : []),
+  ]
+  const existing = res.getHeader('Set-Cookie')
+  if (Array.isArray(existing)) {
+    res.setHeader('Set-Cookie', [...existing, attrs.join('; ')])
+  } else if (typeof existing === 'string' && existing) {
+    res.setHeader('Set-Cookie', [existing, attrs.join('; ')])
+  } else {
+    res.setHeader('Set-Cookie', attrs.join('; '))
+  }
+}
+
+export function isLikelyBot(userAgent: string | undefined): boolean {
+  if (!userAgent) return true
+  return /bot|crawl|spider|slurp|mediapartners|headless|curl|wget|python|node-fetch|axios|uptime|pingdom|lighthouse|gtmetrix|preview|facebookexternalhit|whatsapp|telegrambot|discordbot/i.test(
+    userAgent,
+  )
+}
+
+export function getIstanbulDateKey(daysAgo = 0): string {
+  const target = new Date(Date.now() - daysAgo * 86_400_000)
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(target)
 }
