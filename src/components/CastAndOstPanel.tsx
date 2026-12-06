@@ -194,12 +194,12 @@ export const CastAndOstPanel = memo(function CastAndOstPanel({
 
         if (!result) return
 
-        // Use cached themes immediately if present, otherwise fetch independently without blocking cast
+        // Use cached themes immediately if present, otherwise fetch independently via Jikan + AnimeThemes + MAL fallback
         if (result.openings.length > 0 || result.endings.length > 0) {
           setThemes({ openings: result.openings, endings: result.endings })
-        } else if (result.idMal) {
+        } else {
           setLoadingThemes(true)
-          void fetchAnimeThemesByMalId(result.idMal, controller.signal)
+          void fetchAnimeThemesByMalId(result.idMal, result.animeId, controller.signal)
             .then((fetchedThemes) => {
               if (!active || controller.signal.aborted) return
               setThemes(fetchedThemes)
@@ -532,7 +532,7 @@ export const CastAndOstPanel = memo(function CastAndOstPanel({
                       {castData.title}
                     </h3>
                     <p className="text-xs text-slate-400">
-                      {castData.characters.length} Ana Karakter
+                      {castData.characters.length} Karakter (Ana &amp; Sevilen Yan)
                       {!loadingThemes && (
                         <>
                           {' '}
@@ -591,14 +591,14 @@ export const CastAndOstPanel = memo(function CastAndOstPanel({
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                   <div>
                     <h4 className="font-display text-base font-bold text-white">
-                      Ana Karakterler ({castData.characters.length})
+                      Karakter Kadrosu ({castData.characters.length})
                     </h4>
                     <p className="text-[11px] text-slate-400">
-                      Seslendirmenini görmek için herhangi bir karakterdeki butona tıkla
+                      Ana karakterler ve sevilen yan karakterler — seslendirmeni görmek için tıkla
                     </p>
                   </div>
                   <span className="rounded-full border border-rose-400/30 bg-rose-500/12 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-200">
-                    Sadece Ana Kadro
+                    Ana + Sevilen Yan
                   </span>
                 </div>
 
@@ -626,9 +626,20 @@ export const CastAndOstPanel = memo(function CastAndOstPanel({
                             className="h-16 w-12 shrink-0 rounded-lg border border-white/10 object-cover"
                           />
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-bold text-white">
-                              {char.name}
-                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate text-xs font-bold text-white">
+                                {char.name}
+                              </p>
+                              <span
+                                className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
+                                  char.role === 'SUPPORTING'
+                                    ? 'bg-sky-500/18 text-sky-200'
+                                    : 'bg-rose-500/20 text-rose-200'
+                                }`}
+                              >
+                                {char.role === 'SUPPORTING' ? 'Yan' : 'Ana'}
+                              </span>
+                            </div>
                             {char.nativeName && (
                               <p className="truncate text-[10px] text-slate-400">
                                 {char.nativeName}

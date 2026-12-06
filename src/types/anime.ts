@@ -78,6 +78,7 @@ export interface AnimeItem {
   bannerImage: string | null
   averageScore: number | null
   popularity: number
+  favourites?: number
   episodes: number | null
   duration: number | null
   format: string | null
@@ -166,6 +167,7 @@ export interface AnimeCharacterEntry {
   nativeName: string | null
   image: string | null
   favourites: number
+  role?: 'MAIN' | 'SUPPORTING'
   voiceActor: VoiceActorDetail | null
 }
 

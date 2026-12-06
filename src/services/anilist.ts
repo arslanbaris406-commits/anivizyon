@@ -85,6 +85,7 @@ interface AniListRawMedia {
   bannerImage?: string | null
   averageScore: number | null
   popularity: number
+  favourites?: number | null
   episodes: number | null
   duration?: number | null
   format: string | null
@@ -155,6 +156,7 @@ const CARD_MEDIA_FRAGMENT = `
   bannerImage
   averageScore
   popularity
+  favourites
   episodes
   format
   status
@@ -223,6 +225,7 @@ const DETAIL_MEDIA_FRAGMENT = `
   bannerImage
   averageScore
   popularity
+  favourites
   episodes
   duration
   format
@@ -287,6 +290,17 @@ const SEARCH_ALIASES: Record<string, string> = {
   dbs: 'Dragon Ball Super',
   op: 'ONE PIECE',
   sl: 'Solo Leveling',
+  sxf: 'SPY x FAMILY',
+  jjba: "JoJo's Bizarre Adventure",
+  jojo: "JoJo's Bizarre Adventure",
+  nge: 'Neon Genesis Evangelion',
+  eva: 'Neon Genesis Evangelion',
+  mushoku: 'Mushoku Tensei',
+  mt: 'Mushoku Tensei',
+  vs: 'Vinland Saga',
+  k8: 'Kaiju No. 8',
+  bl: 'Bleach',
+  fr: 'Frieren',
 }
 
 export function resolveExactAlias(rawInput: string): string | null {
@@ -559,6 +573,7 @@ function mapRawMedia(raw: AniListRawMedia, includeDeepFranchise = false): AnimeI
     bannerImage: raw.bannerImage ?? null,
     averageScore: raw.averageScore,
     popularity: raw.popularity ?? 0,
+    favourites: raw.favourites ?? 0,
     episodes: raw.episodes,
     duration: raw.duration ?? null,
     format: raw.format,
@@ -772,30 +787,109 @@ function deduplicateMainSeriesFast(items: AnimeItem[]): AnimeItem[] {
   return result.sort((a, b) => b.popularity - a.popularity)
 }
 
-function normalizeCompact(text: string): string {
-  return text.toLowerCase().replace(/[^a-z0-9]/g, '')
+function foldSearchText(text: string): string {
+  return text
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .toLowerCase()
+    .replace(/ı/g, 'i')
+    .replace(/ş/g, 's')
+    .replace(/ğ/g, 'g')
+    .replace(/ü/g, 'u')
+    .replace(/ö/g, 'o')
+    .replace(/ç/g, 'c')
+    .replace(/['’`\-:.,!?;:/()]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
-function titleMatchRank(item: AnimeItem, needle: string): number {
-  const en = (item.title.english ?? '').toLowerCase()
-  const ro = item.title.romaji.toLowerCase()
-  if (en.startsWith(needle) || ro.startsWith(needle)) return 4
-  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const wordRegex = new RegExp(`\\b${escaped}`, 'i')
-  if (wordRegex.test(en) || wordRegex.test(ro)) return 3
-  if (en.includes(needle) || ro.includes(needle)) return 2
-  const compactNeedle = normalizeCompact(needle)
-  if (compactNeedle.length >= 2) {
-    const cEn = normalizeCompact(en)
-    const cRo = normalizeCompact(ro)
-    if (cEn.startsWith(compactNeedle) || cRo.startsWith(compactNeedle)) return 3
-    if (cEn.includes(compactNeedle) || cRo.includes(compactNeedle)) return 1
+function normalizeCompact(text: string): string {
+  return foldSearchText(text).replace(/[^a-z0-9]/g, '')
+}
+
+function getWordInitials(folded: string): string {
+  return folded
+    .split(' ')
+    .filter((w) => w.length > 0)
+    .map((w) => w[0])
+    .join('')
+}
+
+function isOrderedSubsequence(needle: string, haystack: string): boolean {
+  if (needle.length < 3 || needle.length > haystack.length) return false
+  let ni = 0
+  let gaps = 0
+  for (let hi = 0; hi < haystack.length && ni < needle.length; hi++) {
+    if (haystack[hi] === needle[ni]) {
+      ni++
+    } else if (ni > 0) {
+      gaps++
+    }
   }
+  return ni === needle.length && gaps <= Math.max(3, Math.floor(needle.length * 0.6))
+}
+
+const PARTICLE_WORDS = new Set([
+  'no', 'of', 'on', 'in', 'to', 'wa', 'ga', 'ni', 'de', 'wo', 'a', 'an', 'the', 'and', 'or', 'x',
+])
+
+function titleMatchTier(item: AnimeItem, rawNeedle: string): number {
+  const needle = foldSearchText(rawNeedle)
+  if (!needle) return 4
+  const compactNeedle = normalizeCompact(needle)
+  const en = foldSearchText(item.title.english ?? '')
+  const ro = foldSearchText(item.title.romaji)
+  const cEn = normalizeCompact(en)
+  const cRo = normalizeCompact(ro)
+
+  // Tier 4 (Strongest): Title itself starts with the typed prefix (e.g. "n" -> Naruto, "b" -> Bleach/Black Clover)
+  if (en.startsWith(needle) || ro.startsWith(needle)) return 4
+  if (compactNeedle.length >= 2 && (cEn.startsWith(compactNeedle) || cRo.startsWith(compactNeedle))) {
+    return 4
+  }
+
+  // Tier 3: Significant word starts with prefix OR multi-word initials (e.g. "aot", "jjk", "titan")
+  const enWords = en ? en.split(' ') : []
+  const roWords = ro ? ro.split(' ') : []
+  const matchesWordPrefix = (words: string[]) =>
+    words.some(
+      (w) =>
+        w.startsWith(needle) &&
+        (needle.length > 1 || !PARTICLE_WORDS.has(w)),
+    )
+  if (matchesWordPrefix(enWords) || matchesWordPrefix(roWords)) {
+    return 3
+  }
+  if (compactNeedle.length >= 2) {
+    const enInit = getWordInitials(en)
+    const roInit = getWordInitials(ro)
+    if (
+      (enInit.length >= 2 && enInit.startsWith(compactNeedle)) ||
+      (roInit.length >= 2 && roInit.startsWith(compactNeedle))
+    ) {
+      return 3
+    }
+  }
+
+  // Tier 2 (Substring): partial match anywhere in English, Romaji, or stripped title
+  if (en.includes(needle) || ro.includes(needle)) return 2
+  if (compactNeedle.length >= 2 && (cEn.includes(compactNeedle) || cRo.includes(compactNeedle))) {
+    return 2
+  }
+
+  // Tier 1 (Typo-tolerant subsequence for 3+ chars, e.g. "atack", "narut", "jujtsu")
+  if (compactNeedle.length >= 3) {
+    if (isOrderedSubsequence(compactNeedle, cEn) || isOrderedSubsequence(compactNeedle, cRo)) {
+      return 1
+    }
+  }
+
   return 0
 }
 
 /**
- * 0ms synchronous instant search over real cached AniList items (never returns AV placeholders).
+ * 0ms synchronous letter-by-letter instant search over real cached AniList items,
+ * always ordered by match tier first and popularity descending ("en popülerler önce").
  */
 export function searchLocalIndexInstant(
   searchText: string,
@@ -803,7 +897,7 @@ export function searchLocalIndexInstant(
 ): AnimeItem[] {
   const rawTrimmed = searchText.trim()
   const exactAlias = resolveExactAlias(rawTrimmed)
-  const needle = (exactAlias ?? rawTrimmed).toLowerCase()
+  const effectiveNeedle = exactAlias ?? rawTrimmed
 
   const realItems = Array.from(knownAnimeIndex.values()).filter((m) =>
     isRealCoverUrl(m.coverImage),
@@ -811,38 +905,38 @@ export function searchLocalIndexInstant(
   if (realItems.length === 0) return []
 
   const pool = deduplicateMainSeriesFast(realItems)
-  const filtered = pool.filter((item) => {
-    const matchesGenre = !genre || item.genres.includes(genre)
-    if (!matchesGenre) return false
-    if (!needle) return true
-    if (needle.length === 1) {
-      const en = (item.title.english ?? '').toLowerCase()
-      const ro = item.title.romaji.toLowerCase()
-      return en.startsWith(needle) || ro.startsWith(needle)
+  const scored: Array<{ item: AnimeItem; tier: number }> = []
+
+  for (const item of pool) {
+    if (genre && !item.genres.includes(genre)) continue
+    if (!effectiveNeedle) {
+      scored.push({ item, tier: 3 })
+      continue
     }
-    return titleMatchRank(item, needle) > 0
+    const tierA = titleMatchTier(item, effectiveNeedle)
+    const tierB = exactAlias ? titleMatchTier(item, rawTrimmed) : 0
+    const tier = Math.max(tierA, tierB)
+    if (tier > 0) {
+      scored.push({ item, tier })
+    }
+  }
+
+  scored.sort((a, b) => {
+    if (a.tier !== b.tier) return b.tier - a.tier
+    return b.item.popularity - a.item.popularity
   })
 
-  return filtered
-    .sort((a, b) => {
-      if (needle) {
-        const ra = titleMatchRank(a, needle)
-        const rb = titleMatchRank(b, needle)
-        if (ra !== rb) return rb - ra
-      }
-      return b.popularity - a.popularity
-    })
-    .slice(0, 15)
+  return scored.slice(0, 15).map((entry) => entry.item)
 }
 
 export async function prefetchPopularCatalog(): Promise<AnimeItem[]> {
-  const cached = readCache<AnimeItem[]>('popular_main_catalog_v5')
+  const cached = readCache<AnimeItem[]>('popular_main_catalog_v6')
   if (cached && cached.length > 0) {
     indexAnimeItems(cached)
     return cached
   }
 
-  const query = `
+  const queryBatchA = `
     query {
       p1: Page(page: 1, perPage: 50) {
         media(type: ANIME, isAdult: false, sort: [POPULARITY_DESC]) {
@@ -867,22 +961,60 @@ export async function prefetchPopularCatalog(): Promise<AnimeItem[]> {
     }
   `
 
+  const queryBatchB = `
+    query {
+      p5: Page(page: 5, perPage: 50) {
+        media(type: ANIME, isAdult: false, sort: [POPULARITY_DESC]) {
+          ${CARD_MEDIA_FRAGMENT}
+        }
+      }
+      p6: Page(page: 6, perPage: 50) {
+        media(type: ANIME, isAdult: false, sort: [POPULARITY_DESC]) {
+          ${CARD_MEDIA_FRAGMENT}
+        }
+      }
+      p7: Page(page: 7, perPage: 50) {
+        media(type: ANIME, isAdult: false, sort: [POPULARITY_DESC]) {
+          ${CARD_MEDIA_FRAGMENT}
+        }
+      }
+      p8: Page(page: 8, perPage: 50) {
+        media(type: ANIME, isAdult: false, sort: [POPULARITY_DESC]) {
+          ${CARD_MEDIA_FRAGMENT}
+        }
+      }
+    }
+  `
+
   try {
-    const data = await queryAniList<{
-      p1: { media: AniListRawMedia[] }
-      p2: { media: AniListRawMedia[] }
-      p3: { media: AniListRawMedia[] }
-      p4: { media: AniListRawMedia[] }
-    }>(query, {}, 'popular_raw_v5_p1_4', { priority: 'low' })
+    const [dataA, dataB] = await Promise.all([
+      queryAniList<{
+        p1: { media: AniListRawMedia[] }
+        p2: { media: AniListRawMedia[] }
+        p3: { media: AniListRawMedia[] }
+        p4: { media: AniListRawMedia[] }
+      }>(queryBatchA, {}, 'popular_raw_v6_p1_4', { priority: 'low' }),
+      queryAniList<{
+        p5: { media: AniListRawMedia[] }
+        p6: { media: AniListRawMedia[] }
+        p7: { media: AniListRawMedia[] }
+        p8: { media: AniListRawMedia[] }
+      }>(queryBatchB, {}, 'popular_raw_v6_p5_8', { priority: 'low' }).catch(() => null),
+    ])
+
     const combined = [
-      ...(data.p1?.media ?? []),
-      ...(data.p2?.media ?? []),
-      ...(data.p3?.media ?? []),
-      ...(data.p4?.media ?? []),
+      ...(dataA.p1?.media ?? []),
+      ...(dataA.p2?.media ?? []),
+      ...(dataA.p3?.media ?? []),
+      ...(dataA.p4?.media ?? []),
+      ...(dataB?.p5?.media ?? []),
+      ...(dataB?.p6?.media ?? []),
+      ...(dataB?.p7?.media ?? []),
+      ...(dataB?.p8?.media ?? []),
     ].map((r) => mapRawMedia(r, false))
     const main = deduplicateMainSeriesFast(combined)
     indexAnimeItems(main)
-    writeCache('popular_main_catalog_v5', main)
+    writeCache('popular_main_catalog_v6', main)
     return main
   } catch {
     return Array.from(knownAnimeIndex.values())
@@ -1031,28 +1163,35 @@ export async function searchAniListAnime(
 ): Promise<DataResult<AnimeItem[]>> {
   const rawTrimmed = searchText.trim()
   const exactAlias = resolveExactAlias(rawTrimmed)
-  const effectiveNeedle = (exactAlias ?? rawTrimmed).toLowerCase()
+  const effectiveNeedle = exactAlias ?? rawTrimmed
+
+  // Ensure the 400-anime popular catalog is warm so 1-3 letter partial queries ALWAYS find popular hits
+  if (knownAnimeIndex.size < 180) {
+    await prefetchPopularCatalog()
+  }
 
   const localMatches = searchLocalIndexInstant(rawTrimmed, genre)
 
-  if (effectiveNeedle.length === 1 && !exactAlias) {
-    await prefetchPopularCatalog()
-    const freshLocal = searchLocalIndexInstant(rawTrimmed, genre)
-    if (freshLocal.length > 0) {
-      return { items: freshLocal, source: 'anilist' }
+  if (!rawTrimmed) {
+    if (localMatches.length >= 15) {
+      return { items: localMatches.slice(0, 15), source: 'anilist' }
+    }
+  } else if (effectiveNeedle.length === 1 && !exactAlias) {
+    if (localMatches.length > 0) {
+      return { items: localMatches.slice(0, 15), source: 'anilist' }
     }
   }
 
   try {
     const query = `
-      query ($search: String, $genre: String) {
-        Page(page: 1, perPage: 24) {
+      query ($search: String, $genre: String, $sort: [MediaSort]) {
+        Page(page: 1, perPage: 30) {
           media(
             type: ANIME
             isAdult: false
             search: $search
             genre: $genre
-            sort: [POPULARITY_DESC, SEARCH_MATCH, SCORE_DESC]
+            sort: $sort
           ) {
             ${CARD_MEDIA_FRAGMENT}
           }
@@ -1060,22 +1199,33 @@ export async function searchAniListAnime(
       }
     `
     const searchParam = exactAlias ?? (rawTrimmed || undefined)
+    const sortOrder = searchParam
+      ? ['SEARCH_MATCH', 'POPULARITY_DESC']
+      : ['POPULARITY_DESC', 'SCORE_DESC']
+
     const data = await queryAniList<{ Page: { media: AniListRawMedia[] } }>(
       query,
       {
         search: searchParam,
         genre: genre || undefined,
+        sort: sortOrder,
       },
-      `search_v6_${(searchParam ?? '').toLowerCase()}_${genre || 'all'}`,
+      `search_v7_${(searchParam ?? '').toLowerCase()}_${genre || 'all'}`,
       { signal },
     )
     const fetched = data.Page.media.map((r) => mapRawMedia(r, false))
     const deduped = deduplicateMainSeriesFast(fetched)
     indexAnimeItems(deduped)
 
-    const merged = Array.from(
-      new Map([...deduped, ...localMatches].map((m) => [m.id, m])).values(),
-    ).filter(
+    // Re-run local instant search now that new items are indexed, and union with remote matches
+    const refreshedLocal = searchLocalIndexInstant(rawTrimmed, genre)
+    const mergedMap = new Map<number, AnimeItem>()
+    for (const item of refreshedLocal) mergedMap.set(item.id, item)
+    for (const item of deduped) {
+      if (!mergedMap.has(item.id)) mergedMap.set(item.id, item)
+    }
+
+    const merged = Array.from(mergedMap.values()).filter(
       (item) =>
         isRealCoverUrl(item.coverImage) &&
         (!genre || item.genres.includes(genre)),
@@ -1083,9 +1233,15 @@ export async function searchAniListAnime(
 
     const sorted = merged.sort((a, b) => {
       if (effectiveNeedle) {
-        const rankA = titleMatchRank(a, effectiveNeedle)
-        const rankB = titleMatchRank(b, effectiveNeedle)
-        if (rankA !== rankB) return rankB - rankA
+        const tierA = Math.max(
+          titleMatchTier(a, effectiveNeedle),
+          exactAlias ? titleMatchTier(a, rawTrimmed) : 0,
+        )
+        const tierB = Math.max(
+          titleMatchTier(b, effectiveNeedle),
+          exactAlias ? titleMatchTier(b, rawTrimmed) : 0,
+        )
+        if (tierA !== tierB) return tierB - tierA
       }
       return b.popularity - a.popularity
     })
@@ -2023,6 +2179,22 @@ export async function fetchSimilarAnimeByVibe(
   }
 }
 
+interface RawCastCharacterEdge {
+  role: string
+  node: {
+    id: number
+    name: { full: string; native: string | null }
+    image: { large: string | null }
+    favourites: number
+  } | null
+  voiceActors: Array<{
+    id: number
+    name: { full: string; native: string | null }
+    image: { large: string | null }
+    favourites: number
+  }>
+}
+
 interface RawCastMediaResponse {
   Media: {
     id: number
@@ -2034,52 +2206,34 @@ interface RawCastMediaResponse {
     seasonYear: number | null
     episodes: number | null
     studios?: { nodes: Array<{ name: string }> }
-    characters?: {
-      edges: Array<{
-        role: string
-        node: {
-          id: number
-          name: { full: string; native: string | null }
-          image: { large: string | null }
-          favourites: number
-        } | null
-        voiceActors: Array<{
-          id: number
-          name: { full: string; native: string | null }
-          image: { large: string | null }
-          favourites: number
-          characterMedia?: {
-            edges: Array<{
-              characters: Array<{ name: { full: string } } | null>
-              node: {
-                id: number
-                title: { romaji: string; english: string | null }
-                coverImage: { large: string | null }
-              } | null
-            }>
-          }
-        }>
-      }>
-    }
+    mainCharacters?: { edges: RawCastCharacterEdge[] }
+    supportingCharacters?: { edges: RawCastCharacterEdge[] }
   } | null
 }
 
-const themesMemoryCache = new Map<number, { openings: string[]; endings: string[] }>()
+const themesMemoryCache = new Map<string, { openings: string[]; endings: string[] }>()
 const vaRolesCache = new Map<number, VoiceActorNotableRole[]>()
 
 export async function fetchAnimeThemesByMalId(
-  malId: number,
+  malId: number | null,
+  anilistId?: number,
   signal?: AbortSignal,
 ): Promise<{ openings: string[]; endings: string[] }> {
-  const cached = themesMemoryCache.get(malId)
+  const cacheKey = `${malId ?? 0}_${anilistId ?? 0}`
+  const cached = themesMemoryCache.get(cacheKey)
   if (cached) return cached
+
+  const params = new URLSearchParams()
+  if (malId && malId > 0) params.set('malId', String(malId))
+  if (anilistId && anilistId > 0) params.set('anilistId', String(anilistId))
+  if (!params.toString()) return { openings: [], endings: [] }
 
   const controller = new AbortController()
   const onExternalAbort = () => controller.abort()
   signal?.addEventListener('abort', onExternalAbort, { once: true })
-  const timer = window.setTimeout(() => controller.abort(), 7500)
+  const timer = window.setTimeout(() => controller.abort(), 9000)
   try {
-    const res = await fetch(`/api/anime-themes?malId=${encodeURIComponent(String(malId))}`, {
+    const res = await fetch(`/api/anime-themes?${params.toString()}`, {
       signal: controller.signal,
     })
     if (!res.ok) return { openings: [], endings: [] }
@@ -2091,7 +2245,9 @@ export async function fetchAnimeThemesByMalId(
       openings: Array.isArray(json.openings) ? json.openings : [],
       endings: Array.isArray(json.endings) ? json.endings : [],
     }
-    themesMemoryCache.set(malId, result)
+    if (result.openings.length > 0 || result.endings.length > 0) {
+      themesMemoryCache.set(cacheKey, result)
+    }
     return result
   } catch {
     return { openings: [], endings: [] }
@@ -2102,13 +2258,40 @@ export async function fetchAnimeThemesByMalId(
 }
 
 /**
- * Ultra-fast main cast query (NO heavy nested characterMedia joins and NO blocking wait on MAL themes).
- * Renders main characters in ~200-350ms; OP/ED themes and VA notable roles load lazily & independently.
+ * Ultra-fast main + beloved supporting cast query in ONE lightweight GraphQL request.
  */
 export async function fetchAnimeMainCastFast(
   animeId: number,
   signal?: AbortSignal,
 ): Promise<AnimeCastAndMusic | null> {
+  const charEdgeFields = `
+    edges {
+      role
+      node {
+        id
+        name {
+          full
+          native
+        }
+        image {
+          large
+        }
+        favourites
+      }
+      voiceActors(language: JAPANESE, sort: [RELEVANCE, FAVOURITES_DESC]) {
+        id
+        name {
+          full
+          native
+        }
+        image {
+          large
+        }
+        favourites
+      }
+    }
+  `
+
   const query = `
     query ($id: Int) {
       Media(id: $id, type: ANIME, isAdult: false) {
@@ -2131,32 +2314,11 @@ export async function fetchAnimeMainCastFast(
             name
           }
         }
-        characters(role: MAIN, sort: [FAVOURITES_DESC, RELEVANCE], perPage: 8) {
-          edges {
-            role
-            node {
-              id
-              name {
-                full
-                native
-              }
-              image {
-                large
-              }
-              favourites
-            }
-            voiceActors(language: JAPANESE, sort: [RELEVANCE, FAVOURITES_DESC]) {
-              id
-              name {
-                full
-                native
-              }
-              image {
-                large
-              }
-              favourites
-            }
-          }
+        mainCharacters: characters(role: MAIN, sort: [FAVOURITES_DESC, RELEVANCE], perPage: 8) {
+          ${charEdgeFields}
+        }
+        supportingCharacters: characters(role: SUPPORTING, sort: [FAVOURITES_DESC], perPage: 8) {
+          ${charEdgeFields}
         }
       }
     }
@@ -2166,38 +2328,54 @@ export async function fetchAnimeMainCastFast(
     const data = await queryAniList<RawCastMediaResponse>(
       query,
       { id: animeId },
-      `cast_fast_v2_${animeId}`,
+      `cast_fast_v3_${animeId}`,
       { signal },
     )
     const media = data.Media
     if (!media) return null
 
-    const cachedThemes = media.idMal ? themesMemoryCache.get(media.idMal) : undefined
+    const cachedThemes = themesMemoryCache.get(`${media.idMal ?? 0}_${media.id}`)
 
     const characters: AnimeCharacterEntry[] = []
-    for (const edge of media.characters?.edges ?? []) {
-      if (!edge.node) continue
-      const primaryVa = edge.voiceActors?.[0] ?? null
-      const voiceActor: VoiceActorDetail | null = primaryVa
-        ? {
-            id: primaryVa.id,
-            name: primaryVa.name.full,
-            nativeName: primaryVa.name.native,
-            image: primaryVa.image?.large ?? null,
-            favourites: primaryVa.favourites ?? 0,
-            notableRoles: vaRolesCache.get(primaryVa.id) ?? [],
-          }
-        : null
+    const seenIds = new Set<number>()
 
-      characters.push({
-        id: edge.node.id,
-        name: edge.node.name.full,
-        nativeName: edge.node.name.native,
-        image: edge.node.image?.large ?? null,
-        favourites: edge.node.favourites ?? 0,
-        voiceActor,
-      })
+    const pushEdges = (
+      edges: RawCastCharacterEdge[] | undefined,
+      role: 'MAIN' | 'SUPPORTING',
+      maxCount: number,
+    ) => {
+      let added = 0
+      for (const edge of edges ?? []) {
+        if (added >= maxCount) break
+        if (!edge.node || seenIds.has(edge.node.id)) continue
+        seenIds.add(edge.node.id)
+        const primaryVa = edge.voiceActors?.[0] ?? null
+        const voiceActor: VoiceActorDetail | null = primaryVa
+          ? {
+              id: primaryVa.id,
+              name: primaryVa.name.full,
+              nativeName: primaryVa.name.native,
+              image: primaryVa.image?.large ?? null,
+              favourites: primaryVa.favourites ?? 0,
+              notableRoles: vaRolesCache.get(primaryVa.id) ?? [],
+            }
+          : null
+
+        characters.push({
+          id: edge.node.id,
+          name: edge.node.name.full,
+          nativeName: edge.node.name.native,
+          image: edge.node.image?.large ?? null,
+          favourites: edge.node.favourites ?? 0,
+          role,
+          voiceActor,
+        })
+        added++
+      }
     }
+
+    pushEdges(media.mainCharacters?.edges, 'MAIN', 8)
+    pushEdges(media.supportingCharacters?.edges, 'SUPPORTING', 6)
 
     return {
       animeId: media.id,
@@ -2486,6 +2664,15 @@ export function computeSeriesOverallStats(
     if (typeof s.episodes === 'number' && s.episodes > 0) {
       knownEpSum += s.episodes
       knownEpCount += 1
+    } else if (
+      s.id === anime.id &&
+      anime.nextAiringEpisode &&
+      anime.nextAiringEpisode.episode > 1
+    ) {
+      // Ongoing long-runner (e.g. One Piece, Detective Conan): derive exact aired count
+      knownEpSum += anime.nextAiringEpisode.episode - 1
+      knownEpCount += 1
+      hasUnknownSeasonEpisodes = true
     } else {
       hasUnknownSeasonEpisodes = true
     }

@@ -1,11 +1,10 @@
 import {
-  ArrowDown,
-  ArrowUp,
   Check,
   Copy,
   Crown,
   DotsSixVertical,
   DownloadSimple,
+  Eye,
   Flame,
   ListPlus,
   MagnifyingGlass,
@@ -39,7 +38,7 @@ interface CommunityHubProps {
   lastVotedAnimeId?: number | null
   onToggleVote: (animeId: number, anime?: AnimeItem) => void
   myList: AnimeItem[]
-  onMoveMyList: (index: number, direction: -1 | 1) => void
+  onMoveMyList?: (index: number, direction: -1 | 1) => void
   onReorderMyList: (fromIndex: number, toIndex: number) => void
   onRemoveFromMyList: (animeId: number) => void
   onAddQuickAnime: (anime: AnimeItem) => void
@@ -56,7 +55,6 @@ export const CommunityHub = memo(function CommunityHub({
   lastVotedAnimeId = null,
   onToggleVote,
   myList,
-  onMoveMyList,
   onReorderMyList,
   onRemoveFromMyList,
   onAddQuickAnime,
@@ -416,28 +414,82 @@ export const CommunityHub = memo(function CommunityHub({
     }
   }, [draggingAnimeId, updateDropSlotAndMarker, finishDrag])
 
-  const handleDragPointerDown = (
-    event: ReactPointerEvent<HTMLButtonElement>,
+  const touchHoldRef = useRef<{ timer: number; pointerId: number } | null>(null)
+
+  const beginRowDrag = useCallback(
+    (pointerId: number, clientY: number, animeId: number, index: number, itemEl: HTMLLIElement) => {
+      try {
+        itemEl.setPointerCapture(pointerId)
+      } catch {
+        // Ignore synthetic capture failures
+      }
+      document.documentElement.classList.add('is-dragging-list')
+      dragStateRef.current = {
+        pointerId,
+        animeId,
+        fromIdx: index,
+        startClientY: clientY,
+        startScrollY: window.scrollY,
+        targetSlotIdx: index,
+        itemEl,
+      }
+      setDraggingAnimeId(animeId)
+      updateDropSlotAndMarker(clientY)
+    },
+    [updateDropSlotAndMarker],
+  )
+
+  const handleRowPointerDown = (
+    event: ReactPointerEvent<HTMLLIElement>,
     animeId: number,
     index: number,
   ) => {
     if (event.button !== 0 || dragStateRef.current) return
+    const targetEl = event.target as HTMLElement | null
+    // Exclude buttons/links/inputs so clicking Detay or Sil never triggers drag
+    if (targetEl?.closest('button, a, input, select, [data-no-drag]')) return
+
     const itemEl = rowRefs.current.get(animeId)
     if (!itemEl) return
-    event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    document.documentElement.classList.add('is-dragging-list')
-    dragStateRef.current = {
-      pointerId: event.pointerId,
-      animeId,
-      fromIdx: index,
-      startClientY: event.clientY,
-      startScrollY: window.scrollY,
-      targetSlotIdx: index,
-      itemEl,
+
+    const isInstantGrip = Boolean(targetEl?.closest('[data-drag-instant]'))
+    if (event.pointerType !== 'touch' || isInstantGrip) {
+      event.preventDefault()
+      beginRowDrag(event.pointerId, event.clientY, animeId, index, itemEl)
+      return
     }
-    setDraggingAnimeId(animeId)
-    updateDropSlotAndMarker(event.clientY)
+
+    // Touch on row body: 150ms press-and-hold so vertical scrolling stays 100% fluid
+    if (touchHoldRef.current) window.clearTimeout(touchHoldRef.current.timer)
+    const pId = event.pointerId
+    const startX = event.clientX
+    const startY = event.clientY
+    const timer = window.setTimeout(() => {
+      touchHoldRef.current = null
+      beginRowDrag(pId, startY, animeId, index, itemEl)
+    }, 150)
+    touchHoldRef.current = { timer, pointerId: pId }
+
+    const cancelEarly = () => {
+      if (touchHoldRef.current) {
+        window.clearTimeout(touchHoldRef.current.timer)
+        touchHoldRef.current = null
+      }
+      document.removeEventListener('pointermove', onEarlyMove)
+      document.removeEventListener('pointerup', onEarlyEnd)
+      document.removeEventListener('pointercancel', onEarlyEnd)
+    }
+    const onEarlyMove = (mv: PointerEvent) => {
+      if (mv.pointerId === pId && Math.hypot(mv.clientX - startX, mv.clientY - startY) > 8) {
+        cancelEarly()
+      }
+    }
+    const onEarlyEnd = (up: PointerEvent) => {
+      if (up.pointerId === pId) cancelEarly()
+    }
+    document.addEventListener('pointermove', onEarlyMove, { passive: true })
+    document.addEventListener('pointerup', onEarlyEnd, { passive: true })
+    document.addEventListener('pointercancel', onEarlyEnd, { passive: true })
   }
 
   const handleDownloadPng = async () => {
@@ -481,7 +533,7 @@ export const CommunityHub = memo(function CommunityHub({
   return (
     <section
       id="topluluk"
-      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-6 px-4 py-9 sm:py-12 md:py-14"
+      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-20 px-4 py-9 sm:py-12 md:py-14"
     >
       <RevealOnScroll>
         <div className="mb-7">
@@ -892,7 +944,7 @@ export const CommunityHub = memo(function CommunityHub({
                   {top10List.length > 1 && (
                     <p className="mb-2 inline-flex items-center gap-1 text-[11px] text-slate-400">
                       <DotsSixVertical size={13} weight="bold" aria-hidden="true" />
-                      <span>Soldaki tutamaca basılı tutup yukarı-aşağı sürükleyerek sırala</span>
+                      <span>Kutunun herhangi bir yerinden tutup yukarı-aşağı sürükleyerek sırala</span>
                     </p>
                   )}
                   <ol ref={sortableListRef} className="sortable-list flex flex-col gap-2">
@@ -914,64 +966,54 @@ export const CommunityHub = memo(function CommunityHub({
                             if (el) rowRefs.current.set(anime.id, el)
                             else rowRefs.current.delete(anime.id)
                           }}
-                          className={`sortable-item flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] px-2.5 py-2 ${
+                          onPointerDown={(e) => handleRowPointerDown(e, anime.id, index)}
+                          title="Sıralamak için kutuyu tutup sürükle"
+                          className={`sortable-item flex cursor-grab select-none items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] px-3 py-2 fluid-transition hover:border-white/20 active:cursor-grabbing ${
                             isLifted ? 'is-lifted' : ''
                           }`}
+                          style={{ touchAction: 'pan-y' }}
                         >
-                          <button
-                            type="button"
-                            onPointerDown={(e) => handleDragPointerDown(e, anime.id, index)}
-                            aria-label={`${title} sıralamasını taşımak için basılı tut ve sürükle`}
-                            title="Basılı tutup sürükle"
-                            className="drag-handle inline-flex h-8 w-6 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-400"
+                          <span
+                            data-drag-instant="true"
+                            aria-hidden="true"
+                            className="drag-handle inline-flex h-8 w-5 shrink-0 items-center justify-center text-slate-500"
                           >
-                            <DotsSixVertical size={15} weight="bold" aria-hidden="true" />
-                          </button>
+                            <DotsSixVertical size={15} weight="bold" />
+                          </span>
                           <span className={`font-display w-5 shrink-0 text-sm font-bold ${rankClass}`}>
                             {index + 1}.
                           </span>
                           <img
                             src={anime.coverImage || getPosterPlaceholderSvg(title)}
                             alt=""
-                            className="h-10 w-8 shrink-0 rounded-lg object-cover"
+                            draggable={false}
+                            className="h-10 w-8 shrink-0 rounded-lg object-cover pointer-events-none"
                           />
-                          <button
-                            type="button"
-                            onClick={() => onOpenDetail(anime)}
-                            className="min-w-0 flex-1 cursor-pointer text-left"
-                          >
-                            <p className="truncate text-sm font-medium text-white hover:text-rose-300">
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-medium text-white">
                               {title}
                             </p>
                             <p className="text-[11px] text-slate-400">
                               {anime.averageScore ? `%${anime.averageScore} Puan` : 'Anime'}
                             </p>
-                          </button>
+                          </div>
 
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1" data-no-drag>
                             <button
                               type="button"
-                              disabled={index === 0}
-                              onClick={() => onMoveMyList(index, -1)}
-                              aria-label={`${title} bir sıra yukarı taşı`}
-                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-300 hover:bg-white/12 disabled:opacity-30"
+                              onClick={() => onOpenDetail(anime)}
+                              aria-label={`${title} detayını aç`}
+                              title="Detay"
+                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-300 fluid-transition hover:border-sky-400/50 hover:bg-sky-500/15 hover:text-white"
                             >
-                              <ArrowUp size={14} weight="light" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={index === top10List.length - 1}
-                              onClick={() => onMoveMyList(index, 1)}
-                              aria-label={`${title} bir sıra aşağı taşı`}
-                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-300 hover:bg-white/12 disabled:opacity-30"
-                            >
-                              <ArrowDown size={14} weight="light" aria-hidden="true" />
+                              <Eye size={14} weight="light" aria-hidden="true" />
                             </button>
                             <button
                               type="button"
                               onClick={() => onRemoveFromMyList(anime.id)}
                               aria-label={`${title} listeden kaldır`}
-                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-rose-500/20 bg-rose-500/10 text-rose-300 hover:bg-rose-500/25"
+                              title="Listeden çıkar"
+                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-rose-500/20 bg-rose-500/10 text-rose-300 fluid-transition hover:bg-rose-500/25"
                             >
                               <Trash size={14} weight="light" aria-hidden="true" />
                             </button>

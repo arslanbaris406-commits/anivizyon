@@ -63,7 +63,7 @@ export const SeasonalGrid = memo(function SeasonalGrid({
   return (
     <section
       id="yayinda"
-      className="relative z-10 mx-auto max-w-6xl scroll-mt-6 px-4 py-9 sm:py-12 md:py-14"
+      className="relative z-10 mx-auto max-w-6xl scroll-mt-20 px-4 py-9 sm:py-12 md:py-14"
     >
       <RevealOnScroll>
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">

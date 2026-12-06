@@ -146,6 +146,24 @@ function hydrateCompactPollAnime(raw: Partial<AnimeItem>): AnimeItem | null {
   }
 }
 
+function scrollToExactHomeSection(sectionId: string): void {
+  if (sectionId === 'vitrin') {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
+  const el = document.getElementById(sectionId)
+  if (!el) return
+  const headerH = document.querySelector<HTMLElement>('.site-header')?.offsetHeight ?? 60
+  const targetTop = Math.max(0, el.getBoundingClientRect().top + window.scrollY - headerH - 10)
+  window.scrollTo({ top: targetTop, behavior: 'smooth' })
+
+  if (sectionId === 'kesfet' && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    window.setTimeout(() => {
+      document.getElementById('anime-search-input')?.focus({ preventScroll: true })
+    }, 320)
+  }
+}
+
 export function App() {
   const [voterToken] = useState<string>(() => getOrCreateVoterToken())
   const [serverSessionKey, setServerSessionKey] = useState<string | null>(null)
@@ -420,11 +438,9 @@ export function App() {
       if (targetId) {
         pendingScrollSectionRef.current = null
         requestAnimationFrame(() => {
-          if (targetId === 'vitrin') {
-            window.scrollTo({ top: 0, behavior: 'smooth' })
-          } else {
-            document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' })
-          }
+          requestAnimationFrame(() => {
+            scrollToExactHomeSection(targetId)
+          })
         })
       }
     } else {
@@ -721,11 +737,9 @@ export function App() {
       setActiveView('home')
       return
     }
-    if (sectionId === 'vitrin') {
-      window.scrollTo({ top: 0, behavior: 'smooth' })
-    } else {
-      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' })
-    }
+    requestAnimationFrame(() => {
+      scrollToExactHomeSection(sectionId)
+    })
   }, [activeView])
 
   const handleBackHome = useCallback(() => {

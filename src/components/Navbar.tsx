@@ -234,15 +234,25 @@ export const Navbar = memo(function Navbar({
     }
   }, [closeDrawer])
 
+  const closeDrawerInstant = useCallback(() => {
+    const drawer = drawerRef.current
+    window.clearTimeout(closeTimerRef.current)
+    if (drawer && drawer.open) {
+      drawer.close()
+    }
+    setDrawerOpen(false)
+  }, [])
+
   const handleSelectHomeSection = (sectionId: string) => {
     setActiveSection(sectionId)
+    // Close modal <dialog> immediately BEFORE scrolling so top-layer modal never blocks or offsets page scroll
+    closeDrawerInstant()
     onNavigateHomeSection(sectionId)
-    closeDrawer()
   }
 
   const handleSelectHubTab = (tab: HubTabId) => {
+    closeDrawerInstant()
     onOpenHubTab(tab)
-    closeDrawer()
   }
 
   return (

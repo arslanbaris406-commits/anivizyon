@@ -1,7 +1,5 @@
 import {
-  ArrowDown,
   ArrowLeft,
-  ArrowUp,
   CalendarDots,
   Check,
   CheckCircle,
@@ -33,7 +31,6 @@ import {
   getDisplayTitle,
   getPosterPlaceholderSvg,
   translateFormat,
-  translateGenre,
 } from '../data/turkishTaxonomy'
 import { fetchWeeklyAiringSchedule } from '../services/anilist'
 import type {
@@ -73,7 +70,7 @@ interface DiscoveryHubProps {
   onSelectAnimeById: (id: number) => void
   onToggleMyList: (anime: AnimeItem) => void
   onRemoveFromMyList: (animeId: number) => void
-  onMoveMyList: (index: number, direction: -1 | 1) => void
+  onMoveMyList?: (index: number, direction: -1 | 1) => void
   onReorderMyList: (fromIndex: number, toIndex: number) => void
   onUpdateWatchStatus: (anime: AnimeItem, status: WatchStatus) => void
   onStepEpisode: (anime: AnimeItem, delta: number) => void
@@ -196,7 +193,6 @@ export const DiscoveryHub = memo(function DiscoveryHub({
   onSelectAnimeById,
   onToggleMyList,
   onRemoveFromMyList,
-  onMoveMyList,
   onReorderMyList,
   onUpdateWatchStatus,
   onStepEpisode,
@@ -270,23 +266,6 @@ export const DiscoveryHub = memo(function DiscoveryHub({
     () => entriesByDay[selectedDay] ?? [],
     [entriesByDay, selectedDay],
   )
-
-  // Group active day's schedule by Istanbul broadcast time slot (HH:mm) for cleaner Broadcast Timeline UI
-  const timeGroupedEntries = useMemo(() => {
-    const groups: Array<{ time: string; items: WeeklyScheduleEntry[] }> = []
-    const byTime = new Map<string, WeeklyScheduleEntry[]>()
-    for (const entry of currentDayEntries) {
-      const clock = formatIstanbulClockTime(entry.airingAt)
-      let bucket = byTime.get(clock)
-      if (!bucket) {
-        bucket = []
-        byTime.set(clock, bucket)
-        groups.push({ time: clock, items: bucket })
-      }
-      bucket.push(entry)
-    }
-    return groups
-  }, [currentDayEntries])
 
   // ── 2. My List & Episode Tracker + Press-and-Hold Drag-and-Drop ─────────────
   const [statusFilter, setStatusFilter] = useState<'all' | WatchStatus>('all')
@@ -542,33 +521,103 @@ export const DiscoveryHub = memo(function DiscoveryHub({
     }
   }, [draggingAnimeId, updateDropSlotAndMarker, finishDrag])
 
-  const handleDragPointerDown = (
-    event: ReactPointerEvent<HTMLButtonElement>,
+  const touchHoldRef = useRef<{
+    timer: number
+    pointerId: number
+    startX: number
+    startY: number
+  } | null>(null)
+
+  const cancelTouchHold = useCallback(() => {
+    if (touchHoldRef.current) {
+      window.clearTimeout(touchHoldRef.current.timer)
+      touchHoldRef.current = null
+    }
+  }, [])
+
+  const beginRowDrag = useCallback(
+    (
+      pointerId: number,
+      clientY: number,
+      animeId: number,
+      filteredIdx: number,
+      originalIdx: number,
+      itemEl: HTMLDivElement,
+    ) => {
+      try {
+        itemEl.setPointerCapture(pointerId)
+      } catch {
+        // Ignore synthetic capture failures
+      }
+      document.documentElement.classList.add('is-dragging-list')
+      dragStateRef.current = {
+        pointerId,
+        animeId,
+        fromFilteredIdx: filteredIdx,
+        fromOriginalIdx: originalIdx,
+        startClientY: clientY,
+        startScrollY: window.scrollY,
+        targetSlotIdx: filteredIdx,
+        handleEl: itemEl,
+        itemEl,
+      }
+      setDraggingAnimeId(animeId)
+      updateDropSlotAndMarker(clientY)
+    },
+    [updateDropSlotAndMarker],
+  )
+
+  const handleRowPointerDown = (
+    event: ReactPointerEvent<HTMLDivElement>,
     animeId: number,
     filteredIdx: number,
     originalIdx: number,
   ) => {
     if (event.button !== 0 || dragStateRef.current) return
+    const targetEl = event.target as HTMLElement | null
+    if (targetEl?.closest('button, a, input, select, [data-no-drag]')) return
+
     const itemEl = rowRefs.current.get(animeId)
     if (!itemEl) return
 
-    event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    document.documentElement.classList.add('is-dragging-list')
-
-    dragStateRef.current = {
-      pointerId: event.pointerId,
-      animeId,
-      fromFilteredIdx: filteredIdx,
-      fromOriginalIdx: originalIdx,
-      startClientY: event.clientY,
-      startScrollY: window.scrollY,
-      targetSlotIdx: filteredIdx,
-      handleEl: event.currentTarget,
-      itemEl,
+    const isInstantGrip = Boolean(targetEl?.closest('[data-drag-instant]'))
+    if (event.pointerType !== 'touch' || isInstantGrip) {
+      event.preventDefault()
+      beginRowDrag(event.pointerId, event.clientY, animeId, filteredIdx, originalIdx, itemEl)
+      return
     }
-    setDraggingAnimeId(animeId)
-    updateDropSlotAndMarker(event.clientY)
+
+    // Touch on card body: short 150ms press-and-hold so normal vertical scrolling still works seamlessly
+    cancelTouchHold()
+    const pId = event.pointerId
+    const startX = event.clientX
+    const startY = event.clientY
+    const timer = window.setTimeout(() => {
+      touchHoldRef.current = null
+      beginRowDrag(pId, startY, animeId, filteredIdx, originalIdx, itemEl)
+    }, 150)
+    touchHoldRef.current = { timer, pointerId: pId, startX, startY }
+
+    const onEarlyMove = (mv: PointerEvent) => {
+      if (mv.pointerId !== pId || !touchHoldRef.current) return
+      if (Math.hypot(mv.clientX - startX, mv.clientY - startY) > 8) {
+        cancelTouchHold()
+        cleanupEarly()
+      }
+    }
+    const onEarlyEnd = (up: PointerEvent) => {
+      if (up.pointerId !== pId) return
+      cancelTouchHold()
+      cleanupEarly()
+    }
+    const cleanupEarly = () => {
+      document.removeEventListener('pointermove', onEarlyMove)
+      document.removeEventListener('pointerup', onEarlyEnd)
+      document.removeEventListener('pointercancel', onEarlyEnd)
+    }
+    document.addEventListener('pointermove', onEarlyMove, { passive: true })
+    document.addEventListener('pointerup', onEarlyEnd, { passive: true })
+    document.addEventListener('pointercancel', onEarlyEnd, { passive: true })
   }
 
   const handleExportPng = async () => {
@@ -748,7 +797,7 @@ export const DiscoveryHub = memo(function DiscoveryHub({
                           inline: 'nearest',
                         })
                       }}
-                      className={`hub-tab relative flex min-w-[88px] shrink-0 cursor-pointer flex-col items-center rounded-xl border px-3 py-2 text-center fluid-transition ${
+                      className={`hub-tab relative flex min-w-[74px] shrink-0 cursor-pointer flex-col items-center rounded-xl border px-2.5 py-2 text-center fluid-transition ${
                         isSelected
                           ? 'border-rose-400/65 bg-rose-500/20 text-white'
                           : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:bg-white/[0.07] hover:text-white'
@@ -793,32 +842,32 @@ export const DiscoveryHub = memo(function DiscoveryHub({
             {/* Active Day Header */}
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Clock size={16} weight="light" className="text-rose-400" aria-hidden="true" />
-                <h2 className="font-display text-base font-bold text-white">
-                  {WEEKDAYS.find((d) => d.iso === selectedDay)?.full} Yayın Akışı
+                <Clock size={15} weight="light" className="text-rose-400" aria-hidden="true" />
+                <h2 className="font-display text-sm font-bold text-white sm:text-base">
+                  {WEEKDAYS.find((d) => d.iso === selectedDay)?.full}
                   {dayDateLabels[selectedDay] ? ` • ${dayDateLabels[selectedDay]}` : ''}
                 </h2>
-                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
-                  Türkiye Saati (TSİ / UTC+3)
+                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-slate-300">
+                  TSİ
                 </span>
               </div>
               <span className="text-xs font-medium text-slate-400">
-                {currentDayEntries.length} bölüm • {timeGroupedEntries.length} yayın saati
+                {currentDayEntries.length} bölüm • Detay için karta tıkla
               </span>
             </div>
 
-            {/* Redesigned Time-Grouped Broadcast Timeline */}
+            {/* Sleek Compact Poster-Tile Schedule Grid */}
             {scheduleLoading ? (
-              <div className="mt-5 flex flex-col gap-3">
-                {Array.from({ length: 5 }).map((_, idx) => (
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                {Array.from({ length: 8 }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="h-24 animate-pulse rounded-2xl border border-white/10 bg-white/[0.04]"
+                    className="h-44 animate-pulse rounded-2xl border border-white/10 bg-white/[0.04]"
                   />
                 ))}
               </div>
-            ) : timeGroupedEntries.length === 0 ? (
-              <div className="mt-6 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] px-4 py-10 text-center">
+            ) : currentDayEntries.length === 0 ? (
+              <div className="mt-5 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] px-4 py-10 text-center">
                 <p className="text-sm font-medium text-slate-200">
                   {onlyMyListSchedule
                     ? 'Bu gün listendeki animelerden yeni bölüm görünmüyor.'
@@ -835,129 +884,85 @@ export const DiscoveryHub = memo(function DiscoveryHub({
                 )}
               </div>
             ) : (
-              <div className="relative mt-5 flex flex-col gap-5">
-                {/* Vertical Timeline Spine */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute bottom-3 left-[46px] top-3 hidden w-px bg-gradient-to-b from-rose-500/60 via-violet-500/35 to-white/5 sm:block"
-                />
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                {currentDayEntries.map((entry) => {
+                  const title = getDisplayTitle(entry.anime)
+                  const clock = formatIstanbulClockTime(entry.airingAt)
+                  const rel = formatRelativeAirStatus(entry.airingAt, nowSec)
+                  const inList = myListIds.has(entry.anime.id)
+                  const shouldBlur = safeMode && entry.anime.isEcchi
 
-                {timeGroupedEntries.map((slot) => (
-                  <div
-                    key={slot.time}
-                    className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:gap-5"
-                  >
-                    {/* Left Time Column */}
-                    <div className="relative flex shrink-0 items-center gap-2.5 sm:w-[92px] sm:flex-col sm:items-center sm:pt-2">
-                      <span className="inline-flex items-center justify-center rounded-xl border border-rose-400/45 bg-[#151326] px-2.5 py-1 font-mono text-xs font-extrabold tabular-nums text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.2)]">
-                        {slot.time}
-                      </span>
-                      <span className="text-[10px] font-medium text-slate-400">
-                        {slot.items.length} yayın
-                      </span>
-                    </div>
+                  return (
+                    <article
+                      key={entry.id}
+                      className="anime-card group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#101423]/95 fluid-transition hover:-translate-y-0.5 hover:border-rose-400/45"
+                    >
+                      <div className="relative h-28 w-full overflow-hidden bg-slate-900 sm:h-32">
+                        <img
+                          src={entry.anime.bannerImage || entry.anime.coverImage}
+                          alt={title}
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => {
+                            e.currentTarget.src = getPosterPlaceholderSvg(title)
+                          }}
+                          className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${
+                            shouldBlur ? 'scale-110 blur-md' : ''
+                          }`}
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#101423] via-[#101423]/25 to-black/45"
+                        />
 
-                    {/* Right Broadcast Cards for this hour */}
-                    <div className="grid flex-1 gap-2.5 md:grid-cols-2">
-                      {slot.items.map((entry) => {
-                        const title = getDisplayTitle(entry.anime)
-                        const rel = formatRelativeAirStatus(entry.airingAt, nowSec)
-                        const inList = myListIds.has(entry.anime.id)
-                        const shouldBlur = safeMode && entry.anime.isEcchi
+                        {/* Top-left TSİ Clock Badge */}
+                        <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/80 px-2 py-0.5 font-mono text-[11px] font-extrabold tabular-nums text-white">
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              rel.aired ? 'bg-emerald-400' : 'bg-rose-400'
+                            }`}
+                          />
+                          {clock}
+                        </span>
 
-                        return (
-                          <article
-                            key={entry.id}
-                            className="anime-card group flex items-center gap-3.5 rounded-2xl border border-white/10 bg-gradient-to-r from-[#13182b]/95 to-[#0e1222]/95 p-3 fluid-transition"
+                        {/* Top-right Episode Badge */}
+                        <span className="pointer-events-none absolute right-2 top-2 rounded-lg border border-white/12 bg-black/78 px-2 py-0.5 text-[10px] font-bold text-rose-200">
+                          {entry.episode}. Böl
+                        </span>
+                      </div>
+
+                      <div className="flex flex-1 items-center justify-between gap-2 px-3 py-2.5">
+                        <h3 className="min-w-0 flex-1">
+                          <button
+                            type="button"
+                            onClick={() => onOpenDetail(entry.anime)}
+                            className="card-link line-clamp-2 cursor-pointer text-left text-xs font-bold leading-snug text-white hover:text-rose-200 sm:text-[13px]"
                           >
-                            <div className="relative h-20 w-14 shrink-0 overflow-hidden rounded-xl border border-white/12 bg-slate-900">
-                              <img
-                                src={entry.anime.coverImage}
-                                alt={title}
-                                loading="lazy"
-                                decoding="async"
-                                onError={(e) => {
-                                  e.currentTarget.src = getPosterPlaceholderSvg(title)
-                                }}
-                                className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${
-                                  shouldBlur ? 'scale-110 blur-md' : ''
-                                }`}
-                              />
-                            </div>
+                            {title}
+                          </button>
+                        </h3>
 
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="rounded-md bg-rose-500/20 px-2 py-0.5 text-[10px] font-bold text-rose-200">
-                                  {entry.episode}. Bölüm
-                                </span>
-                                {entry.anime.averageScore && (
-                                  <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                                    <Star size={10} weight="fill" aria-hidden="true" />
-                                    %{entry.anime.averageScore}
-                                  </span>
-                                )}
-                                <span
-                                  className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
-                                    rel.aired
-                                      ? 'bg-emerald-500/15 text-emerald-300'
-                                      : 'bg-sky-500/15 text-sky-200'
-                                  }`}
-                                >
-                                  {rel.label}
-                                </span>
-                              </div>
-
-                              <h3 className="mt-1 truncate text-sm font-bold text-white">
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenDetail(entry.anime)}
-                                  className="card-link cursor-pointer text-left hover:text-rose-200"
-                                >
-                                  {title}
-                                </button>
-                              </h3>
-
-                              <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
-                                <span className="truncate">
-                                  {entry.anime.studios[0] ?? translateFormat(entry.anime.format)}
-                                </span>
-                                {entry.anime.genres[0] && (
-                                  <>
-                                    <span className="opacity-40">•</span>
-                                    <span className="truncate">
-                                      {entry.anime.genres
-                                        .slice(0, 2)
-                                        .map(translateGenre)
-                                        .join(', ')}
-                                    </span>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-
-                            <button
-                              type="button"
-                              onClick={() => onToggleMyList(entry.anime)}
-                              aria-label={inList ? `${title} listemde` : `${title} listeme ekle`}
-                              title={inList ? 'Listemden çıkar' : 'Listeme ekle'}
-                              className={`card-action inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border fluid-transition ${
-                                inList
-                                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30'
-                                  : 'border-white/15 bg-white/[0.06] text-slate-200 hover:border-rose-400/60 hover:bg-rose-500/20 hover:text-white'
-                              }`}
-                            >
-                              {inList ? (
-                                <Check size={14} weight="bold" aria-hidden="true" />
-                              ) : (
-                                <Plus size={14} weight="bold" aria-hidden="true" />
-                              )}
-                            </button>
-                          </article>
-                        )
-                      })}
-                    </div>
-                  </div>
-                ))}
+                        <button
+                          type="button"
+                          onClick={() => onToggleMyList(entry.anime)}
+                          aria-label={inList ? `${title} listemde` : `${title} listeme ekle`}
+                          title={inList ? 'Listemden çıkar' : 'Listeme ekle'}
+                          className={`card-action inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border fluid-transition ${
+                            inList
+                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                              : 'border-white/12 bg-white/[0.05] text-slate-300 hover:border-rose-400/60 hover:bg-rose-500/20 hover:text-white'
+                          }`}
+                        >
+                          {inList ? (
+                            <Check size={12} weight="bold" aria-hidden="true" />
+                          ) : (
+                            <Plus size={12} weight="bold" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </article>
+                  )
+                })}
               </div>
             )}
           </div>
@@ -1090,7 +1095,7 @@ export const DiscoveryHub = memo(function DiscoveryHub({
                 {myList.length > 1 && (
                   <span className="hidden items-center gap-1 text-[11px] text-slate-400 md:inline-flex">
                     <DotsSixVertical size={13} weight="bold" aria-hidden="true" />
-                    <span>Tut &amp; sürükle ile sırala</span>
+                    <span>Kutunun herhangi bir yerinden sürükleyerek sırala</span>
                   </span>
                 )}
                 {myList.length > 0 && (
@@ -1172,23 +1177,24 @@ export const DiscoveryHub = memo(function DiscoveryHub({
                         if (el) rowRefs.current.set(anime.id, el)
                         else rowRefs.current.delete(anime.id)
                       }}
-                      className={`sortable-item flex flex-col gap-3.5 rounded-2xl border border-white/10 bg-gradient-to-r from-[#13182b]/95 to-[#0e1222]/95 p-3.5 sm:flex-row sm:items-center ${
+                      onPointerDown={(e) =>
+                        handleRowPointerDown(e, anime.id, filteredIdx, originalIndex)
+                      }
+                      title="Sıralamak için kutunun herhangi bir yerinden tutup sürükle"
+                      className={`sortable-item flex cursor-grab select-none flex-col gap-3.5 rounded-2xl border border-white/10 bg-gradient-to-r from-[#13182b]/95 to-[#0e1222]/95 p-3.5 fluid-transition hover:border-white/20 active:cursor-grabbing sm:flex-row sm:items-center ${
                         isLifted ? 'is-lifted' : ''
                       }`}
+                      style={{ touchAction: 'pan-y' }}
                     >
-                      {/* Drag Handle + Rank + Poster + Title */}
+                      {/* Whole-card drag indicator + Rank + Poster + Title */}
                       <div className="flex min-w-0 flex-1 items-center gap-3">
-                        <button
-                          type="button"
-                          onPointerDown={(e) =>
-                            handleDragPointerDown(e, anime.id, filteredIdx, originalIndex)
-                          }
-                          aria-label={`${title} sıralamasını taşımak için basılı tut ve sürükle`}
-                          title="Basılı tutup yukarı veya aşağı sürükle"
-                          className="drag-handle inline-flex h-10 w-7 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-400"
+                        <span
+                          data-drag-instant="true"
+                          aria-hidden="true"
+                          className="drag-handle inline-flex h-10 w-6 shrink-0 items-center justify-center rounded-lg text-slate-500"
                         >
-                          <DotsSixVertical size={17} weight="bold" aria-hidden="true" />
-                        </button>
+                          <DotsSixVertical size={17} weight="bold" />
+                        </span>
 
                         <span
                           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border font-mono text-xs font-extrabold ${rankBadgeStyle}`}
@@ -1196,15 +1202,12 @@ export const DiscoveryHub = memo(function DiscoveryHub({
                           #{originalIndex + 1}
                         </span>
 
-                        <button
-                          type="button"
-                          onClick={() => onOpenDetail(anime)}
-                          className="relative h-20 w-14 shrink-0 cursor-pointer overflow-hidden rounded-xl border border-white/12 bg-slate-900"
-                        >
+                        <div className="relative h-20 w-14 shrink-0 overflow-hidden rounded-xl border border-white/12 bg-slate-900 pointer-events-none">
                           <img
                             src={anime.coverImage}
                             alt={title}
                             loading="lazy"
+                            draggable={false}
                             onError={(e) => {
                               e.currentTarget.src = getPosterPlaceholderSvg(title)
                             }}
@@ -1212,17 +1215,13 @@ export const DiscoveryHub = memo(function DiscoveryHub({
                               shouldBlur ? 'scale-110 blur-md' : ''
                             }`}
                           />
-                        </button>
+                        </div>
 
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => onOpenDetail(anime)}
-                              className="cursor-pointer truncate text-left text-sm font-bold text-white hover:text-rose-300"
-                            >
+                            <span className="truncate text-sm font-bold text-white">
                               {title}
-                            </button>
+                            </span>
                             <span
                               className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${STATUS_META[progress.status].badgeClass}`}
                             >
@@ -1260,8 +1259,11 @@ export const DiscoveryHub = memo(function DiscoveryHub({
                         </div>
                       </div>
 
-                      {/* Controls: Status pills + Episode - / +1 + Keyboard Reorder + Delete */}
-                      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:justify-end">
+                      {/* Controls: Status pills + Episode - / +1 + Detail + Delete (excluded from drag) */}
+                      <div
+                        data-no-drag="true"
+                        className="flex flex-wrap items-center justify-between gap-2.5 sm:justify-end"
+                      >
                         <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1">
                           {(['watching', 'plan', 'completed'] as WatchStatus[]).map(
                             (st) => (
@@ -1314,26 +1316,6 @@ export const DiscoveryHub = memo(function DiscoveryHub({
                         </div>
 
                         <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={originalIndex === 0}
-                            onClick={() => onMoveMyList(originalIndex, -1)}
-                            aria-label="Yukarı taşı"
-                            title="Yukarı taşı"
-                            className="inline-flex h-8 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35"
-                          >
-                            <ArrowUp size={13} weight="bold" aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={originalIndex === myList.length - 1}
-                            onClick={() => onMoveMyList(originalIndex, 1)}
-                            aria-label="Aşağı taşı"
-                            title="Aşağı taşı"
-                            className="inline-flex h-8 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-35"
-                          >
-                            <ArrowDown size={13} weight="bold" aria-hidden="true" />
-                          </button>
                           <button
                             type="button"
                             onClick={() => onOpenDetail(anime)}

@@ -3,16 +3,12 @@ import { getDisplayTitle, translateGenre } from '../data/turkishTaxonomy'
 import type { AnimeItem } from '../types/anime'
 
 interface PosterPalette {
-  bgTop: string
-  bgMid: string
-  bgBottom: string
-  spotA: string
-  spotB: string
+  bgBase: string
+  bgTintA: string
+  bgTintB: string
   accent: string
   accentSoft: string
-  accentGlow: string
-  frameLine: string
-  cardFill: string
+  cardGlass: string
   cardBorder: string
   textMain: string
   textMuted: string
@@ -23,35 +19,27 @@ interface PosterPalette {
 
 const POSTER_PALETTES: Record<SiteThemeId, PosterPalette> = {
   amoled: {
-    bgTop: '#060608',
-    bgMid: '#020203',
-    bgBottom: '#000000',
-    spotA: 'rgba(251, 191, 36, 0.16)',
-    spotB: 'rgba(180, 83, 9, 0.12)',
+    bgBase: '#050507',
+    bgTintA: 'rgba(251, 191, 36, 0.14)',
+    bgTintB: 'rgba(148, 163, 184, 0.08)',
     accent: '#fbbf24',
     accentSoft: 'rgba(251, 191, 36, 0.16)',
-    accentGlow: 'rgba(251, 191, 36, 0.36)',
-    frameLine: 'rgba(251, 191, 36, 0.24)',
-    cardFill: 'rgba(14, 14, 18, 0.94)',
-    cardBorder: 'rgba(255, 255, 255, 0.11)',
+    cardGlass: 'rgba(12, 13, 18, 0.76)',
+    cardBorder: 'rgba(255, 255, 255, 0.13)',
     textMain: '#f8fafc',
     textMuted: '#94a3b8',
     gold: '#fbbf24',
     silver: '#e2e8f0',
-    bronze: '#f97316',
+    bronze: '#fb923c',
   },
   cinema: {
-    bgTop: '#0d0f1d',
-    bgMid: '#070810',
-    bgBottom: '#04050a',
-    spotA: 'rgba(244, 63, 94, 0.22)',
-    spotB: 'rgba(139, 92, 246, 0.16)',
+    bgBase: '#080a12',
+    bgTintA: 'rgba(244, 63, 94, 0.18)',
+    bgTintB: 'rgba(139, 92, 246, 0.14)',
     accent: '#f43f5e',
     accentSoft: 'rgba(244, 63, 94, 0.18)',
-    accentGlow: 'rgba(244, 63, 94, 0.38)',
-    frameLine: 'rgba(244, 63, 94, 0.26)',
-    cardFill: 'rgba(17, 21, 36, 0.92)',
-    cardBorder: 'rgba(255, 255, 255, 0.12)',
+    cardGlass: 'rgba(14, 17, 30, 0.76)',
+    cardBorder: 'rgba(255, 255, 255, 0.14)',
     textMain: '#f8fafc',
     textMuted: '#94a3b8',
     gold: '#fbbf24',
@@ -59,17 +47,13 @@ const POSTER_PALETTES: Record<SiteThemeId, PosterPalette> = {
     bronze: '#fb923c',
   },
   cyberpunk: {
-    bgTop: '#050c1f',
-    bgMid: '#030714',
-    bgBottom: '#02040b',
-    spotA: 'rgba(34, 211, 238, 0.2)',
-    spotB: 'rgba(236, 72, 153, 0.16)',
+    bgBase: '#040814',
+    bgTintA: 'rgba(34, 211, 238, 0.18)',
+    bgTintB: 'rgba(236, 72, 153, 0.14)',
     accent: '#22d3ee',
     accentSoft: 'rgba(34, 211, 238, 0.18)',
-    accentGlow: 'rgba(34, 211, 238, 0.38)',
-    frameLine: 'rgba(34, 211, 238, 0.28)',
-    cardFill: 'rgba(10, 20, 42, 0.92)',
-    cardBorder: 'rgba(34, 211, 238, 0.2)',
+    cardGlass: 'rgba(8, 16, 34, 0.78)',
+    cardBorder: 'rgba(34, 211, 238, 0.22)',
     textMain: '#f8fafc',
     textMuted: '#94a3b8',
     gold: '#fbbf24',
@@ -77,17 +61,13 @@ const POSTER_PALETTES: Record<SiteThemeId, PosterPalette> = {
     bronze: '#f472b6',
   },
   sakura: {
-    bgTop: '#160c22',
-    bgMid: '#0c0713',
-    bgBottom: '#06030a',
-    spotA: 'rgba(244, 114, 182, 0.22)',
-    spotB: 'rgba(192, 132, 252, 0.18)',
+    bgBase: '#0c0713',
+    bgTintA: 'rgba(244, 114, 182, 0.18)',
+    bgTintB: 'rgba(192, 132, 252, 0.14)',
     accent: '#f472b6',
     accentSoft: 'rgba(244, 114, 182, 0.18)',
-    accentGlow: 'rgba(244, 114, 182, 0.38)',
-    frameLine: 'rgba(244, 114, 182, 0.26)',
-    cardFill: 'rgba(27, 16, 40, 0.92)',
-    cardBorder: 'rgba(244, 114, 182, 0.2)',
+    cardGlass: 'rgba(22, 13, 34, 0.78)',
+    cardBorder: 'rgba(244, 114, 182, 0.22)',
     textMain: '#fdf4ff',
     textMuted: '#c4b5fd',
     gold: '#fbbf24',
@@ -128,8 +108,10 @@ function drawCoverImage(
   radius: number,
 ) {
   ctx.save()
-  drawRoundedRect(ctx, x, y, w, h, radius)
-  ctx.clip()
+  if (radius > 0) {
+    drawRoundedRect(ctx, x, y, w, h, radius)
+    ctx.clip()
+  }
 
   const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight)
   const boxRatio = w / h
@@ -207,8 +189,8 @@ function drawAvPrismMark(
   ctx.fillStyle = grad
   ctx.fill()
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)'
-  ctx.lineWidth = 1.5
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)'
+  ctx.lineWidth = 1.2
   ctx.stroke()
 
   ctx.fillStyle = '#ffffff'
@@ -243,40 +225,11 @@ function loadProxiedImage(url: string | null | undefined): Promise<HTMLImageElem
   })
 }
 
-function drawCornerBrackets(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  len: number,
-  color: string,
-) {
-  ctx.save()
-  ctx.strokeStyle = color
-  ctx.lineWidth = 2.2
-  const corners: Array<[number, number, number, number]> = [
-    [x, y, 1, 1],
-    [x + w, y, -1, 1],
-    [x, y + h, 1, -1],
-    [x + w, y + h, -1, -1],
-  ]
-  for (const [cx, cy, dx, dy] of corners) {
-    ctx.beginPath()
-    ctx.moveTo(cx + dx * len, cy)
-    ctx.lineTo(cx, cy)
-    ctx.lineTo(cx, cy + dy * len)
-    ctx.stroke()
-  }
-  ctx.restore()
-}
-
 /**
- * Generates a 3-Tier Luxury Cinema Gala Top-10 Ranking PNG Poster:
- * - Centered Gala Masthead with architectural gold/theme frame & corner ticks
- * - Tier 1 (#01): Full-Width Grand Champion Panoramic Hero Card
- * - Tier 2 (#02–#04): 3-Column Tall Glossy Movie Poster Trio
- * - Tier 3 (#05–#10): 2-Column Sleek Horizontal Cinema Strips
+ * Generates a sleek, compact, modern Top-10 editorial PNG card:
+ * - Soft atmospheric anime artwork subtly glowing through the dark glass backdrop
+ * - Clean minimal header with AniVizyon prism logo + custom list title
+ * - Compact Hero #1 glass card + tight 3x3 modern poster grid for #2-#10
  */
 export async function exportTop10RankingPng(
   items: AnimeItem[],
@@ -287,33 +240,24 @@ export async function exportTop10RankingPng(
   if (list.length === 0) return false
 
   const palette = POSTER_PALETTES[theme] ?? POSTER_PALETTES.amoled
-  const W = 1200
-  const PAD = 56
+  const W = 1080
+  const PAD = 42
   const CONTENT_W = W - PAD * 2
 
-  const headerH = 198
-  const heroH = 286
-  const trioItems = list.slice(1, 4)
-  const stripItems = list.slice(4)
+  const headerH = 102
+  const heroH = 204
+  const restItems = list.slice(1)
+  const cols = 3
+  const gridGap = 16
+  const cardW = Math.floor((CONTENT_W - gridGap * (cols - 1)) / cols)
+  const cardH = 264
+  const gridRows = Math.ceil(restItems.length / cols)
+  const gridTopGap = restItems.length > 0 ? 18 : 0
+  const gridTotalH =
+    gridRows > 0 ? gridRows * cardH + Math.max(0, gridRows - 1) * gridGap : 0
+  const footerH = 54
 
-  const trioGap = 20
-  const trioCardW = Math.floor((CONTENT_W - trioGap * 2) / 3)
-  const trioH = trioItems.length > 0 ? 416 : 0
-  const trioGapTop = trioItems.length > 0 ? 24 : 0
-
-  const stripGapX = 20
-  const stripGapY = 16
-  const stripCardW = Math.floor((CONTENT_W - stripGapX) / 2)
-  const stripCardH = 114
-  const stripRows = Math.ceil(stripItems.length / 2)
-  const stripSectionH =
-    stripRows > 0
-      ? 36 + stripRows * stripCardH + Math.max(0, stripRows - 1) * stripGapY
-      : 0
-  const stripGapTop = stripItems.length > 0 ? 28 : 0
-
-  const footerH = 74
-  const H = headerH + heroH + trioGapTop + trioH + stripGapTop + stripSectionH + footerH
+  const H = PAD + headerH + heroH + gridTopGap + gridTotalH + footerH
 
   const canvas = document.createElement('canvas')
   canvas.width = W
@@ -326,471 +270,300 @@ export async function exportTop10RankingPng(
     loadProxiedImage(list[0]?.bannerImage || list[0]?.coverImage),
   ])
 
-  // ── 1. Obsidian Gala Background + Soft Radial Theater Spotlights ───────────
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, H)
-  bgGrad.addColorStop(0, palette.bgTop)
-  bgGrad.addColorStop(0.45, palette.bgMid)
-  bgGrad.addColorStop(1, palette.bgBottom)
-  ctx.fillStyle = bgGrad
+  // ── 1. Dark Base + Soft Atmospheric Anime Backdrop Watermark ───────────────
+  ctx.fillStyle = palette.bgBase
   ctx.fillRect(0, 0, W, H)
 
-  const topSpot = ctx.createRadialGradient(W * 0.5, 40, 20, W * 0.5, 160, 660)
-  topSpot.addColorStop(0, palette.spotA)
-  topSpot.addColorStop(1, 'rgba(0,0,0,0)')
-  ctx.fillStyle = topSpot
-  ctx.fillRect(0, 0, W, 680)
+  const ambientImg = heroBanner || covers[0]
+  if (ambientImg) {
+    ctx.save()
+    ctx.globalAlpha = 0.24
+    try {
+      ctx.filter = 'blur(14px) saturate(1.25)'
+    } catch {
+      // Ignore if canvas filter unsupported
+    }
+    drawCoverImage(ctx, ambientImg, -30, -30, W + 60, H + 60, 0)
+    ctx.restore()
 
-  const bottomSpot = ctx.createRadialGradient(W * 0.5, H - 120, 20, W * 0.5, H - 120, 560)
-  bottomSpot.addColorStop(0, palette.spotB)
-  bottomSpot.addColorStop(1, 'rgba(0,0,0,0)')
-  ctx.fillStyle = bottomSpot
-  ctx.fillRect(0, Math.max(0, H - 680), W, 680)
+    // Also blend a crisp subtle top hero art reveal so anime art is gently recognizable behind glass
+    ctx.save()
+    ctx.globalAlpha = 0.14
+    drawCoverImage(ctx, ambientImg, 0, 0, W, Math.min(H, 680), 0)
+    ctx.restore()
+  }
 
-  // Architectural Double Frame + Corner Ticks
-  drawRoundedRect(ctx, 20, 20, W - 40, H - 40, 22)
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)'
-  ctx.lineWidth = 1.2
-  ctx.stroke()
+  // Soft vertical obsidian veil so cards & text stay ultra-legible while anime stays subtly visible
+  const veil = ctx.createLinearGradient(0, 0, 0, H)
+  veil.addColorStop(0, 'rgba(6, 7, 12, 0.62)')
+  veil.addColorStop(0.35, 'rgba(6, 7, 12, 0.74)')
+  veil.addColorStop(1, 'rgba(4, 5, 9, 0.9)')
+  ctx.fillStyle = veil
+  ctx.fillRect(0, 0, W, H)
 
-  drawRoundedRect(ctx, 30, 30, W - 60, H - 60, 16)
-  ctx.strokeStyle = palette.frameLine
-  ctx.lineWidth = 1
-  ctx.stroke()
+  const glowTop = ctx.createRadialGradient(W * 0.2, 0, 20, W * 0.2, 0, 620)
+  glowTop.addColorStop(0, palette.bgTintA)
+  glowTop.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = glowTop
+  ctx.fillRect(0, 0, W, 620)
 
-  drawCornerBrackets(ctx, 30, 30, W - 60, H - 60, 22, palette.accent)
+  const glowBottom = ctx.createRadialGradient(W * 0.85, H, 20, W * 0.85, H, 540)
+  glowBottom.addColorStop(0, palette.bgTintB)
+  glowBottom.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = glowBottom
+  ctx.fillRect(0, Math.max(0, H - 540), W, 540)
 
-  // ── 2. Centered Luxury Gala Masthead ───────────────────────────────────────
+  // ── 2. Sleek Compact Modern Header ─────────────────────────────────────────
   const dateStr = new Intl.DateTimeFormat('tr-TR', {
     day: '2-digit',
-    month: 'long',
+    month: 'short',
     year: 'numeric',
   }).format(new Date())
 
-  const markSize = 34
-  ctx.font = '800 13px "Outfit", system-ui, sans-serif'
-  const brandEyebrow = 'ANİVİZYON  •  SİNEMA KOLEKSİYONU'
-  const eyebrowW = ctx.measureText(brandEyebrow).width
-  const totalBrandW = markSize + 12 + eyebrowW
-  const brandStartX = (W - totalBrandW) / 2
+  const headerY = PAD
+  drawAvPrismMark(ctx, PAD, headerY + 4, 34, palette)
 
-  drawAvPrismMark(ctx, brandStartX, 50, markSize, palette)
+  ctx.font = '800 13px "Outfit", system-ui, sans-serif'
   ctx.fillStyle = palette.accent
   ctx.textBaseline = 'middle'
-  ctx.fillText(brandEyebrow, brandStartX + markSize + 12, 50 + markSize / 2 + 1)
+  ctx.fillText('ANİVİZYON', PAD + 44, headerY + 14)
 
-  // Centered Display Title
-  const cleanTitle = (listTitle.trim() || `EN İYİ ${list.length} ANİME LİSTEM`).toUpperCase()
-  ctx.font = '900 40px "Outfit", system-ui, sans-serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'alphabetic'
+  ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif'
+  ctx.fillStyle = palette.textMuted
+  ctx.fillText(`KİŞİSEL TOP ${list.length}  •  ${dateStr.toUpperCase()}`, PAD + 44, headerY + 31)
+
+  const cleanTitle = listTitle.trim() || `Benim En İyi ${list.length} Anime Listem`
+  ctx.font = '800 32px "Outfit", system-ui, sans-serif'
   ctx.fillStyle = palette.textMain
-  const titleLines = wrapTextLines(ctx, cleanTitle, CONTENT_W - 80, 1)
-  ctx.fillText(titleLines[0] ?? cleanTitle, W / 2, 134)
+  ctx.textBaseline = 'alphabetic'
+  const headerLines = wrapTextLines(ctx, cleanTitle, CONTENT_W - 180, 1)
+  ctx.fillText(headerLines[0] ?? cleanTitle, PAD, headerY + 84)
 
-  // Flanking Hairlines + Meta Pill
-  const metaLabel = `TOP ${list.length} SIRALAMAM   •   ${dateStr.toUpperCase()}`
-  ctx.font = '700 12px "Plus Jakarta Sans", system-ui, sans-serif'
-  const metaW = ctx.measureText(metaLabel).width + 32
-  const metaPillX = (W - metaW) / 2
-  const metaPillY = 152
-
-  ctx.strokeStyle = palette.frameLine
-  ctx.lineWidth = 1
-  ctx.beginPath()
-  ctx.moveTo(PAD, metaPillY + 13)
-  ctx.lineTo(metaPillX - 16, metaPillY + 13)
-  ctx.moveTo(metaPillX + metaW + 16, metaPillY + 13)
-  ctx.lineTo(W - PAD, metaPillY + 13)
-  ctx.stroke()
-
-  drawRoundedRect(ctx, metaPillX, metaPillY, metaW, 26, 999)
+  // Right Minimal Pill Badge
+  const pillText = `TOP ${list.length}`
+  ctx.font = '800 13px "Outfit", system-ui, sans-serif'
+  const pillW = ctx.measureText(pillText).width + 28
+  const pillX = W - PAD - pillW
+  const pillY = headerY + 54
+  drawRoundedRect(ctx, pillX, pillY, pillW, 32, 999)
   ctx.fillStyle = palette.accentSoft
   ctx.fill()
   ctx.strokeStyle = palette.accent
-  ctx.lineWidth = 1
+  ctx.lineWidth = 1.1
   ctx.stroke()
-
-  ctx.fillStyle = palette.textMain
+  ctx.fillStyle = palette.accent
+  ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(metaLabel, W / 2, metaPillY + 13.5)
+  ctx.fillText(pillText, pillX + pillW / 2, pillY + 16.5)
   ctx.textAlign = 'left'
 
-  // ── 3. TIER 1 (#01): Full-Width Grand Champion Panoramic Hero Card ─────────
-  let cursorY = headerH
+  // ── 3. Compact Hero #1 Glass Spotlight Card ────────────────────────────────
+  const heroY = PAD + headerH
   const heroAnime = list[0]
   if (heroAnime) {
     const heroTitle = getDisplayTitle(heroAnime)
 
     ctx.save()
-    drawRoundedRect(ctx, PAD, cursorY, CONTENT_W, heroH, 24)
-    ctx.fillStyle = palette.cardFill
+    drawRoundedRect(ctx, PAD, heroY, CONTENT_W, heroH, 20)
+    ctx.fillStyle = palette.cardGlass
     ctx.fill()
     ctx.clip()
 
     if (heroBanner) {
-      ctx.globalAlpha = 0.34
-      drawCoverImage(ctx, heroBanner, PAD, cursorY, CONTENT_W, heroH, 24)
+      ctx.globalAlpha = 0.28
+      drawCoverImage(ctx, heroBanner, PAD, heroY, CONTENT_W, heroH, 20)
       ctx.globalAlpha = 1
     }
 
-    const heroVeil = ctx.createLinearGradient(PAD, cursorY, PAD + CONTENT_W, cursorY)
-    heroVeil.addColorStop(0, 'rgba(5, 6, 10, 0.94)')
-    heroVeil.addColorStop(0.56, 'rgba(7, 8, 13, 0.78)')
-    heroVeil.addColorStop(1, 'rgba(7, 8, 13, 0.42)')
-    ctx.fillStyle = heroVeil
-    ctx.fillRect(PAD, cursorY, CONTENT_W, heroH)
+    const heroShade = ctx.createLinearGradient(PAD, heroY, PAD + CONTENT_W, heroY)
+    heroShade.addColorStop(0, 'rgba(8, 9, 14, 0.92)')
+    heroShade.addColorStop(0.6, 'rgba(8, 9, 14, 0.72)')
+    heroShade.addColorStop(1, 'rgba(8, 9, 14, 0.35)')
+    ctx.fillStyle = heroShade
+    ctx.fillRect(PAD, heroY, CONTENT_W, heroH)
 
-    // Subtle Giant "01" Architectural Watermark
-    ctx.font = '900 185px "Outfit", system-ui, sans-serif'
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.045)'
-    ctx.textBaseline = 'alphabetic'
-    ctx.textAlign = 'right'
-    ctx.fillText('01', PAD + CONTENT_W - 26, cursorY + heroH - 22)
-    ctx.textAlign = 'left'
-
-    // Top Gold Ribbon Accent
-    const ribbonGrad = ctx.createLinearGradient(PAD, cursorY, PAD + CONTENT_W, cursorY)
-    ribbonGrad.addColorStop(0, palette.gold)
-    ribbonGrad.addColorStop(0.5, palette.accent)
-    ribbonGrad.addColorStop(1, 'rgba(255,255,255,0)')
-    ctx.fillStyle = ribbonGrad
-    ctx.fillRect(PAD, cursorY, CONTENT_W, 4)
-
+    // Subtle left vertical gold accent bar
+    ctx.fillStyle = palette.gold
+    ctx.fillRect(PAD, heroY, 4, heroH)
     ctx.restore()
 
-    drawRoundedRect(ctx, PAD, cursorY, CONTENT_W, heroH, 24)
-    ctx.strokeStyle = palette.gold
-    ctx.lineWidth = 1.8
+    drawRoundedRect(ctx, PAD, heroY, CONTENT_W, heroH, 20)
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.42)'
+    ctx.lineWidth = 1.4
     ctx.stroke()
 
-    // Left Framed Poster
-    const pX = PAD + 26
-    const pY = cursorY + 24
-    const pW = 166
-    const pH = heroH - 48
+    const pX = PAD + 20
+    const pY = heroY + 18
+    const pW = 122
+    const pH = heroH - 36
     if (covers[0]) {
-      drawCoverImage(ctx, covers[0], pX, pY, pW, pH, 16)
+      drawCoverImage(ctx, covers[0], pX, pY, pW, pH, 14)
     } else {
-      drawRoundedRect(ctx, pX, pY, pW, pH, 16)
+      drawRoundedRect(ctx, pX, pY, pW, pH, 14)
       ctx.fillStyle = '#181c2b'
       ctx.fill()
     }
-    drawRoundedRect(ctx, pX, pY, pW, pH, 16)
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)'
-    ctx.lineWidth = 1.5
+    drawRoundedRect(ctx, pX, pY, pW, pH, 14)
+    ctx.strokeStyle = 'rgba(255,255,255,0.2)'
+    ctx.lineWidth = 1
     ctx.stroke()
 
-    // Right Editorial Text Block
-    const infoX = pX + pW + 30
-    const infoW = CONTENT_W - (pW + 84)
+    const infoX = pX + pW + 24
+    const infoW = CONTENT_W - (pW + 64)
 
-    // Champion Badge + Score Pill
-    drawRoundedRect(ctx, infoX, pY + 2, 186, 30, 999)
+    // #01 Badge + Score
+    drawRoundedRect(ctx, infoX, pY + 2, 118, 26, 999)
     ctx.fillStyle = palette.gold
     ctx.fill()
-    ctx.font = '900 12px "Outfit", system-ui, sans-serif'
+    ctx.font = '900 11.5px "Outfit", system-ui, sans-serif'
     ctx.fillStyle = '#09090b'
     ctx.textBaseline = 'middle'
-    ctx.fillText('★  #01 ŞAMPİYON SEÇİM', infoX + 16, pY + 17.5)
+    ctx.fillText('★  #01 ZİRVE', infoX + 14, pY + 15.5)
 
     if (heroAnime.averageScore) {
-      drawRoundedRect(ctx, infoX + 198, pY + 2, 114, 30, 999)
-      ctx.fillStyle = 'rgba(0,0,0,0.65)'
+      drawRoundedRect(ctx, infoX + 128, pY + 2, 74, 26, 999)
+      ctx.fillStyle = 'rgba(0,0,0,0.62)'
       ctx.fill()
-      ctx.strokeStyle = 'rgba(251,191,36,0.45)'
+      ctx.strokeStyle = 'rgba(251,191,36,0.4)'
       ctx.lineWidth = 1
       ctx.stroke()
-      ctx.font = '800 13px "Outfit", system-ui, sans-serif'
+      ctx.font = '800 12px "Outfit", system-ui, sans-serif'
       ctx.fillStyle = palette.gold
-      ctx.fillText(`PUAN  %${heroAnime.averageScore}`, infoX + 214, pY + 17.5)
+      ctx.textAlign = 'center'
+      ctx.fillText(`%${heroAnime.averageScore}`, infoX + 128 + 37, pY + 15.5)
+      ctx.textAlign = 'left'
     }
 
-    // Grand Title
-    ctx.font = '900 36px "Outfit", system-ui, sans-serif'
+    ctx.font = '800 30px "Outfit", system-ui, sans-serif'
     ctx.fillStyle = palette.textMain
     ctx.textBaseline = 'alphabetic'
-    const heroLines = wrapTextLines(ctx, heroTitle, infoW - 40, 2)
+    const heroLines = wrapTextLines(ctx, heroTitle, infoW - 12, 2)
     heroLines.forEach((line, idx) => {
-      ctx.fillText(line, infoX, pY + 80 + idx * 42)
+      ctx.fillText(line, infoX, pY + 68 + idx * 36)
     })
 
-    const afterTitleY = pY + 80 + heroLines.length * 42 + 2
-    ctx.font = '600 15px "Plus Jakarta Sans", system-ui, sans-serif'
+    const subY = pY + 68 + heroLines.length * 36 - 4
+    ctx.font = '600 13.5px "Plus Jakarta Sans", system-ui, sans-serif'
     ctx.fillStyle = palette.textMuted
     const heroMeta = [
-      heroAnime.studios[0] || 'Anime Serisi',
+      heroAnime.studios[0] || null,
       heroAnime.seasonYear ? String(heroAnime.seasonYear) : null,
-      heroAnime.episodes ? `${heroAnime.episodes} Bölüm` : null,
+      heroAnime.episodes ? `${heroAnime.episodes} Böl` : null,
+      ...heroAnime.genres.slice(0, 2).map(translateGenre),
     ]
       .filter(Boolean)
-      .join('   •   ')
-    ctx.fillText(heroMeta, infoX, afterTitleY)
-
-    // Genre Pills
-    let chipX = infoX
-    const chipY = pY + pH - 32
-    ctx.font = '700 12px "Plus Jakarta Sans", system-ui, sans-serif'
-    for (const g of heroAnime.genres.slice(0, 4)) {
-      const label = translateGenre(g)
-      const cw = ctx.measureText(label).width + 24
-      if (chipX + cw > infoX + infoW) break
-      drawRoundedRect(ctx, chipX, chipY, cw, 28, 999)
-      ctx.fillStyle = 'rgba(255,255,255,0.09)'
-      ctx.fill()
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)'
-      ctx.lineWidth = 1
-      ctx.stroke()
-      ctx.fillStyle = '#e2e8f0'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(label, chipX + 12, chipY + 14.5)
-      chipX += cw + 8
-    }
-
-    cursorY += heroH
+      .join('  •  ')
+    ctx.fillText(heroMeta, infoX, Math.min(subY + 12, pY + pH - 6))
   }
 
-  // ── 4. TIER 2 (#02–#04): 3-Column Tall Glossy Movie Poster Trio ────────────
-  if (trioItems.length > 0) {
-    cursorY += trioGapTop
-    const totalTrioW =
-      trioItems.length * trioCardW + (trioItems.length - 1) * trioGap
-    const trioStartX = PAD + Math.floor((CONTENT_W - totalTrioW) / 2)
+  // ── 4. Compact 3x3 Modern Poster Grid (#02 – #10) ──────────────────────────
+  if (restItems.length > 0) {
+    const gridStartY = heroY + heroH + gridTopGap
 
-    const trioMetaColors = [
-      { color: palette.silver, tag: '#02 GÜMÜŞ' },
-      { color: palette.bronze, tag: '#03 BRONZ' },
-      { color: palette.accent, tag: '#04 ÖNE ÇIKAN' },
-    ]
-
-    trioItems.forEach((anime, idx) => {
+    restItems.forEach((anime, idx) => {
       const rank = idx + 2
-      const cx = trioStartX + idx * (trioCardW + trioGap)
-      const cy = cursorY
-      const meta = trioMetaColors[idx] ?? { color: palette.accent, tag: `#0${rank}` }
-      const title = getDisplayTitle(anime)
+      const row = Math.floor(idx / cols)
+      const col = idx % cols
+      const cx = PAD + col * (cardW + gridGap)
+      const cy = gridStartY + row * (cardH + gridGap)
       const img = covers[rank - 1]
+      const title = getDisplayTitle(anime)
 
-      // Full-bleed poster card
+      // Full-bleed crisp poster card
       if (img) {
-        drawCoverImage(ctx, img, cx, cy, trioCardW, trioH, 20)
+        drawCoverImage(ctx, img, cx, cy, cardW, cardH, 16)
       } else {
-        drawRoundedRect(ctx, cx, cy, trioCardW, trioH, 20)
+        drawRoundedRect(ctx, cx, cy, cardW, cardH, 16)
         ctx.fillStyle = '#141824'
         ctx.fill()
       }
 
-      // Bottom & Top cinema readability gradients
+      // Clean top/bottom readability gradients
       ctx.save()
-      drawRoundedRect(ctx, cx, cy, trioCardW, trioH, 20)
+      drawRoundedRect(ctx, cx, cy, cardW, cardH, 16)
       ctx.clip()
 
-      const topShade = ctx.createLinearGradient(cx, cy, cx, cy + 95)
-      topShade.addColorStop(0, 'rgba(0,0,0,0.68)')
-      topShade.addColorStop(1, 'rgba(0,0,0,0)')
-      ctx.fillStyle = topShade
-      ctx.fillRect(cx, cy, trioCardW, 95)
-
-      const bottomShade = ctx.createLinearGradient(cx, cy + trioH * 0.45, cx, cy + trioH)
-      bottomShade.addColorStop(0, 'rgba(5,6,10,0)')
-      bottomShade.addColorStop(0.5, 'rgba(5,6,10,0.82)')
-      bottomShade.addColorStop(1, 'rgba(4,5,9,0.97)')
-      ctx.fillStyle = bottomShade
-      ctx.fillRect(cx, cy + trioH * 0.45, trioCardW, trioH * 0.55)
-
-      // Top metallic accent strip
-      ctx.fillStyle = meta.color
-      ctx.fillRect(cx, cy, trioCardW, 4)
+      const bottomGrad = ctx.createLinearGradient(cx, cy + cardH * 0.36, cx, cy + cardH)
+      bottomGrad.addColorStop(0, 'rgba(5, 6, 10, 0)')
+      bottomGrad.addColorStop(0.55, 'rgba(5, 6, 10, 0.78)')
+      bottomGrad.addColorStop(1, 'rgba(4, 5, 9, 0.96)')
+      ctx.fillStyle = bottomGrad
+      ctx.fillRect(cx, cy + cardH * 0.36, cardW, cardH * 0.64)
       ctx.restore()
 
-      // Outer border
-      drawRoundedRect(ctx, cx, cy, trioCardW, trioH, 20)
-      ctx.strokeStyle = 'rgba(255,255,255,0.16)'
-      ctx.lineWidth = 1.2
-      ctx.stroke()
-
-      // Floating Top-Left Metallic Rank Pill
-      ctx.font = '900 12px "Outfit", system-ui, sans-serif'
-      const pillW = ctx.measureText(meta.tag).width + 22
-      drawRoundedRect(ctx, cx + 14, cy + 16, pillW, 28, 999)
-      ctx.fillStyle = meta.color
-      ctx.fill()
-      ctx.fillStyle = '#09090b'
-      ctx.textBaseline = 'middle'
-      ctx.fillText(meta.tag, cx + 25, cy + 30.5)
-
-      // Floating Top-Right Score Pill
-      if (anime.averageScore) {
-        const sText = `★ %${anime.averageScore}`
-        ctx.font = '800 12px "Outfit", system-ui, sans-serif'
-        const sw = ctx.measureText(sText).width + 20
-        drawRoundedRect(ctx, cx + trioCardW - sw - 14, cy + 16, sw, 28, 999)
-        ctx.fillStyle = 'rgba(0,0,0,0.8)'
-        ctx.fill()
-        ctx.strokeStyle = 'rgba(255,255,255,0.18)'
-        ctx.lineWidth = 1
-        ctx.stroke()
-        ctx.fillStyle = palette.gold
-        ctx.fillText(sText, cx + trioCardW - sw - 4, cy + 30.5)
-      }
-
-      // Bottom Title + Meta
-      ctx.font = '800 22px "Outfit", system-ui, sans-serif'
-      ctx.fillStyle = palette.textMain
-      ctx.textBaseline = 'alphabetic'
-      const lines = wrapTextLines(ctx, title, trioCardW - 32, 2)
-      const baseTitleY = cy + trioH - 40 - (lines.length - 1) * 26
-      lines.forEach((line, lIdx) => {
-        ctx.fillText(line, cx + 16, baseTitleY + lIdx * 26)
-      })
-
-      ctx.font = '600 12px "Plus Jakarta Sans", system-ui, sans-serif'
-      ctx.fillStyle = palette.textMuted
-      const sub = [
-        anime.studios[0] || (anime.genres[0] ? translateGenre(anime.genres[0]) : null),
-        anime.seasonYear ? String(anime.seasonYear) : null,
-      ]
-        .filter(Boolean)
-        .join('  •  ')
-      ctx.fillText(sub, cx + 16, cy + trioH - 16)
-    })
-
-    cursorY += trioH
-  }
-
-  // ── 5. TIER 3 (#05–#10): 2-Column Sleek Horizontal Cinema Strips ───────────
-  if (stripItems.length > 0) {
-    cursorY += stripGapTop
-
-    // Section Divider Header
-    ctx.font = '800 12px "Outfit", system-ui, sans-serif'
-    ctx.fillStyle = palette.textMuted
-    ctx.textBaseline = 'middle'
-    ctx.fillText('LİSTENİN DEVAMI  •  #05 – #10', PAD + 4, cursorY + 12)
-    ctx.strokeStyle = 'rgba(255,255,255,0.1)'
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.moveTo(PAD + 206, cursorY + 12)
-    ctx.lineTo(W - PAD, cursorY + 12)
-    ctx.stroke()
-
-    const gridStartY = cursorY + 34
-
-    stripItems.forEach((anime, idx) => {
-      const rank = idx + 5
-      const row = Math.floor(idx / 2)
-      const col = idx % 2
-      const isLastOdd =
-        stripItems.length % 2 === 1 && idx === stripItems.length - 1
-      const cx = isLastOdd
-        ? PAD + Math.floor((CONTENT_W - stripCardW) / 2)
-        : PAD + col * (stripCardW + stripGapX)
-      const cy = gridStartY + row * (stripCardH + stripGapY)
-      const img = covers[rank - 1]
-      const title = getDisplayTitle(anime)
-
-      // Strip Card Base
-      drawRoundedRect(ctx, cx, cy, stripCardW, stripCardH, 16)
-      ctx.fillStyle = palette.cardFill
-      ctx.fill()
+      drawRoundedRect(ctx, cx, cy, cardW, cardH, 16)
       ctx.strokeStyle = palette.cardBorder
       ctx.lineWidth = 1.1
       ctx.stroke()
 
-      // Left Rank Numeral Column
-      const rankStr = String(rank).padStart(2, '0')
-      ctx.font = '900 28px "Outfit", system-ui, sans-serif'
-      ctx.fillStyle = palette.accent
-      ctx.textBaseline = 'middle'
+      // Top-left sleek rank badge
+      const rankBadgeBg =
+        rank === 2
+          ? palette.silver
+          : rank === 3
+            ? palette.bronze
+            : 'rgba(8, 10, 16, 0.84)'
+      const rankBadgeText = rank <= 3 ? '#09090b' : '#f8fafc'
+
+      drawRoundedRect(ctx, cx + 10, cy + 10, 44, 24, 999)
+      ctx.fillStyle = rankBadgeBg
+      ctx.fill()
+      if (rank > 3) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.2)'
+        ctx.lineWidth = 1
+        ctx.stroke()
+      }
+      ctx.font = '800 12px "Outfit", system-ui, sans-serif'
+      ctx.fillStyle = rankBadgeText
       ctx.textAlign = 'center'
-      ctx.fillText(rankStr, cx + 34, cy + stripCardH / 2)
+      ctx.textBaseline = 'middle'
+      ctx.fillText(`#${String(rank).padStart(2, '0')}`, cx + 32, cy + 22.5)
       ctx.textAlign = 'left'
 
-      // Vertical Poster Thumbnail
-      const thumbX = cx + 64
-      const thumbY = cy + 11
-      const thumbW = 66
-      const thumbH = stripCardH - 22
-      if (img) {
-        drawCoverImage(ctx, img, thumbX, thumbY, thumbW, thumbH, 10)
-      } else {
-        drawRoundedRect(ctx, thumbX, thumbY, thumbW, thumbH, 10)
-        ctx.fillStyle = '#181c2b'
+      // Top-right score pill
+      if (anime.averageScore) {
+        const sTxt = `%${anime.averageScore}`
+        drawRoundedRect(ctx, cx + cardW - 58, cy + 10, 48, 24, 999)
+        ctx.fillStyle = 'rgba(8, 10, 16, 0.82)'
         ctx.fill()
+        ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+        ctx.lineWidth = 1
+        ctx.stroke()
+        ctx.font = '800 11.5px "Outfit", system-ui, sans-serif'
+        ctx.fillStyle = palette.gold
+        ctx.textAlign = 'center'
+        ctx.fillText(sTxt, cx + cardW - 34, cy + 22.5)
+        ctx.textAlign = 'left'
       }
 
-      // Title + Genres + Year
-      const textX = thumbX + thumbW + 16
-      const scoreColW = 78
-      const textMaxW = stripCardW - (textX - cx) - scoreColW - 14
-
-      ctx.font = '800 18px "Outfit", system-ui, sans-serif'
+      // Bottom title + compact 1-line subtitle
+      ctx.font = '800 17px "Outfit", system-ui, sans-serif'
       ctx.fillStyle = palette.textMain
       ctx.textBaseline = 'alphabetic'
-      const lines = wrapTextLines(ctx, title, textMaxW, 2)
-      const titleStartY = lines.length > 1 ? cy + 38 : cy + 48
+      const lines = wrapTextLines(ctx, title, cardW - 24, 2)
+      const baseTitleY = cy + cardH - 30 - (lines.length - 1) * 20
       lines.forEach((line, lIdx) => {
-        ctx.fillText(line, textX, titleStartY + lIdx * 22)
+        ctx.fillText(line, cx + 12, baseTitleY + lIdx * 20)
       })
 
-      ctx.font = '600 12px "Plus Jakarta Sans", system-ui, sans-serif'
+      ctx.font = '600 11px "Plus Jakarta Sans", system-ui, sans-serif'
       ctx.fillStyle = palette.textMuted
-      const metaStr = [
-        ...anime.genres.slice(0, 2).map(translateGenre),
+      const sub = [
+        anime.genres[0] ? translateGenre(anime.genres[0]) : null,
         anime.seasonYear ? String(anime.seasonYear) : null,
       ]
         .filter(Boolean)
         .join('  •  ')
-      ctx.fillText(metaStr, textX, cy + stripCardH - 18)
-
-      // Right Score Badge + Mini Bar
-      if (anime.averageScore) {
-        const badgeX = cx + stripCardW - scoreColW - 12
-        const badgeY = cy + stripCardH / 2 - 22
-        drawRoundedRect(ctx, badgeX, badgeY, scoreColW, 44, 12)
-        ctx.fillStyle = 'rgba(255,255,255,0.04)'
-        ctx.fill()
-        ctx.strokeStyle = 'rgba(255,255,255,0.1)'
-        ctx.lineWidth = 1
-        ctx.stroke()
-
-        ctx.font = '800 15px "Outfit", system-ui, sans-serif'
-        ctx.fillStyle = palette.gold
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText(`%${anime.averageScore}`, badgeX + scoreColW / 2, badgeY + 17)
-
-        // Mini horizontal fill meter
-        const barW = scoreColW - 20
-        const barX = badgeX + 10
-        const barY = badgeY + 32
-        drawRoundedRect(ctx, barX, barY, barW, 4, 999)
-        ctx.fillStyle = 'rgba(255,255,255,0.1)'
-        ctx.fill()
-        drawRoundedRect(
-          ctx,
-          barX,
-          barY,
-          Math.max(8, (barW * Math.min(100, anime.averageScore)) / 100),
-          4,
-          999,
-        )
-        ctx.fillStyle = palette.accent
-        ctx.fill()
-        ctx.textAlign = 'left'
-      }
+      ctx.fillText(sub, cx + 12, cy + cardH - 11)
     })
   }
 
-  // ── 6. Minimal Architectural Footer ────────────────────────────────────────
-  ctx.font = '700 12px "Outfit", system-ui, sans-serif'
+  // ── 5. Ultra-Clean Footer ──────────────────────────────────────────────────
+  ctx.font = '700 11.5px "Outfit", system-ui, sans-serif'
   ctx.fillStyle = palette.textMuted
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(
-    `ANİVİZYON   •   KİŞİSEL TOP ${list.length} SİNEMA AFİŞİ   •   ${dateStr.toUpperCase()}`,
-    W / 2,
-    H - 42,
-  )
+  ctx.fillText(`anivizyon.vercel.app   •   ${dateStr}`, W / 2, H - 24)
   ctx.textAlign = 'left'
 
   return new Promise((resolve) => {
@@ -801,14 +574,13 @@ export async function exportTop10RankingPng(
       }
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
-      const safeName = (listTitle || 'top-10-animelerim')
+      const slug = cleanTitle
         .toLowerCase()
-        .replace(/[^a-z0-9ğüşöçı\s-]/gi, '')
-        .trim()
-        .replace(/\s+/g, '-')
-        .slice(0, 40)
+        .replace(/[^a-z0-9çğıöşü]+/gi, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 36)
       a.href = url
-      a.download = `anivizyon-top-${list.length}-${safeName || 'liste'}.png`
+      a.download = `${slug || 'anivizyon-top10'}.png`
       document.body.appendChild(a)
       a.click()
       a.remove()

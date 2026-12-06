@@ -3,7 +3,6 @@ import {
   ArrowsLeftRight,
   Buildings,
   Check,
-  Crown,
   MagnifyingGlass,
   Play,
   Plus,
@@ -15,11 +14,9 @@ import {
   memo,
   useCallback,
   useEffect,
-  useId,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type FormEvent,
 } from 'react'
 import {
@@ -306,7 +303,6 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
   onOpenDetail,
   onToggleMyList,
 }: ExploreToolsPanelProps) {
-  const captionId = useId()
   const [subMode, setSubMode] = useState<ExploreSubMode>(initialSubMode)
   const lastExternalStudioRef = useRef<string | null>(initialStudioName)
   const lastExternalSubModeRef = useRef<ExploreSubMode>(initialSubMode)
@@ -640,34 +636,30 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
             rightAnime &&
             compareMetrics && (
               <>
-                {/* Side-by-Side Visual Spotlight Header Cards */}
-                <div className="grid gap-4 md:grid-cols-2">
+                {/* Calm, Eye-Friendly Side-by-Side Anime Header Cards */}
+                <div className="grid gap-3.5 md:grid-cols-2">
                   {(
                     [
                       {
                         anime: leftAnime,
                         title: compareMetrics.leftTitle,
                         overall: compareMetrics.left,
-                        accent: 'rose' as const,
+                        slot: '1. Anime',
                       },
                       {
                         anime: rightAnime,
                         title: compareMetrics.rightTitle,
                         overall: compareMetrics.right,
-                        accent: 'sky' as const,
+                        slot: '2. Anime',
                       },
                     ]
-                  ).map(({ anime, title, overall, accent }) => {
+                  ).map(({ anime, title, overall, slot }) => {
                     const inList = myListIds.has(anime.id)
                     const shouldBlur = safeMode && anime.isEcchi
-                    const borderTone =
-                      accent === 'rose'
-                        ? 'border-rose-400/35 from-rose-500/12'
-                        : 'border-sky-400/35 from-sky-500/12'
                     return (
                       <div
-                        key={`${accent}-${anime.id}`}
-                        className={`relative flex items-center gap-4 overflow-hidden rounded-2xl border bg-gradient-to-br via-[#121629] to-[#0d1120] p-4 ${borderTone}`}
+                        key={`${slot}-${anime.id}`}
+                        className="flex items-center gap-3.5 rounded-2xl border border-white/10 bg-[#101423]/95 p-3.5"
                       >
                         <img
                           src={anime.coverImage}
@@ -675,71 +667,56 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
                           onError={(e) => {
                             e.currentTarget.src = getPosterPlaceholderSvg(title)
                           }}
-                          className={`h-32 w-22 shrink-0 rounded-xl border border-white/15 object-cover shadow-lg ${
+                          className={`h-28 w-20 shrink-0 rounded-xl border border-white/12 object-cover ${
                             shouldBlur ? 'blur-md' : ''
                           }`}
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider ${
-                                accent === 'rose'
-                                  ? 'bg-rose-500 text-white'
-                                  : 'bg-sky-500 text-white'
-                              }`}
-                            >
-                              {accent === 'rose' ? '1. Anime' : '2. Anime'}
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="rounded-md bg-white/10 px-2 py-0.5 font-semibold text-slate-200">
+                              {slot}
                             </span>
                             {overall.averageScore && (
-                              <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-bold text-amber-300">
-                                <Star size={11} weight="fill" aria-hidden="true" />
+                              <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/15 px-2 py-0.5 font-bold text-amber-300">
+                                <Star size={10} weight="fill" aria-hidden="true" />
                                 %{overall.averageScore}
                               </span>
                             )}
-                            {overall.totalEpisodes && (
-                              <span className="rounded-md border border-white/12 bg-white/[0.06] px-2 py-0.5 text-[10px] font-semibold text-slate-200">
-                                Toplam {overall.totalEpisodes} Böl
-                              </span>
-                            )}
+                            <span className="text-slate-400">{overall.yearRange}</span>
                           </div>
 
-                          <h3 className="mt-1.5 truncate font-display text-lg font-extrabold text-white">
+                          <h3 className="mt-1 truncate font-display text-base font-bold text-white sm:text-lg">
                             {title}
                           </h3>
                           <p className="mt-0.5 truncate text-xs text-slate-400">
                             {anime.studios[0] ?? translateFormat(anime.format)} •{' '}
-                            {overall.yearRange}
+                            {translateStatus(anime.status)}
                           </p>
 
-                          <div className="mt-3 flex flex-wrap gap-2">
+                          <div className="mt-2.5 flex flex-wrap gap-2">
                             <button
                               type="button"
                               onClick={() => onOpenDetail(anime)}
                               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-white/10 px-3 text-[11px] font-semibold text-white fluid-transition hover:bg-rose-600"
                             >
-                              <Play size={12} weight="fill" aria-hidden="true" />
-                              <span>İncele</span>
+                              <Play size={11} weight="fill" aria-hidden="true" />
+                              <span>Detay</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => onToggleMyList(anime)}
-                              className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold fluid-transition ${
+                              className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold fluid-transition ${
                                 inList
-                                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
-                                  : 'border-white/15 bg-white/[0.04] text-slate-200 hover:bg-white/10'
+                                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                                  : 'border-white/12 bg-white/[0.04] text-slate-300 hover:text-white'
                               }`}
                             >
                               {inList ? (
-                                <>
-                                  <Check size={12} weight="bold" aria-hidden="true" />
-                                  <span>Listemde</span>
-                                </>
+                                <Check size={11} weight="bold" aria-hidden="true" />
                               ) : (
-                                <>
-                                  <Plus size={12} weight="bold" aria-hidden="true" />
-                                  <span>Listeme Ekle</span>
-                                </>
+                                <Plus size={11} weight="bold" aria-hidden="true" />
                               )}
+                              <span>{inList ? 'Listemde' : 'Listeme Ekle'}</span>
                             </button>
                           </div>
                         </div>
@@ -748,306 +725,183 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
                   })}
                 </div>
 
-                {/* Accessible Responsive Comparison Table (responsive-table guide) */}
-                <div className="bezel-outer">
-                  <div className="bezel-inner p-4 sm:p-5">
-                    <div
-                      tabIndex={0}
-                      role="region"
-                      aria-labelledby={captionId}
-                      className="compare-table-wrapper"
-                    >
-                      <table
-                        className="compare-table text-left text-xs"
-                        style={
-                          {
-                            '--col-a': JSON.stringify(compareMetrics.leftTitle),
-                            '--col-b': JSON.stringify(compareMetrics.rightTitle),
-                          } as CSSProperties
-                        }
-                      >
-                        <caption id={captionId} className="sr-only">
-                          {compareMetrics.leftTitle} ve {compareMetrics.rightTitle} karşılaştırma tablosu
-                        </caption>
-                        <thead>
-                          <tr className="border-b border-white/10 text-[11px] uppercase tracking-wider">
-                            <th
-                              scope="col"
-                              className="w-40 px-4 py-3 font-bold text-slate-400"
-                            >
-                              Kriter
-                            </th>
-                            <th
-                              scope="col"
-                              className="px-4 py-3 font-extrabold text-rose-300"
-                            >
-                              {compareMetrics.leftTitle}
-                            </th>
-                            <th
-                              scope="col"
-                              className="px-4 py-3 font-extrabold text-sky-300"
-                            >
-                              {compareMetrics.rightTitle}
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-white/8">
-                          {/* Overall Series Score */}
-                          <tr>
-                            <th scope="row" className="px-4 py-3 font-semibold text-slate-300">
-                              Genel Seri Puanı
-                            </th>
-                            <td className="px-4 py-3">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-display text-sm font-extrabold text-white">
-                                  {compareMetrics.left.averageScore
-                                    ? `%${compareMetrics.left.averageScore}`
-                                    : '—'}
-                                </span>
-                                {(compareMetrics.left.averageScore ?? 0) >
-                                  (compareMetrics.right.averageScore ?? 0) && (
-                                  <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                                    <Crown size={11} weight="fill" aria-hidden="true" />
-                                    Önde
+                {/* Clean, Calm, Verified Stat Comparison Rows */}
+                {(() => {
+                  const leftScore = compareMetrics.left.averageScore ?? 0
+                  const rightScore = compareMetrics.right.averageScore ?? 0
+                  const leftPop = leftAnime.popularity ?? 0
+                  const rightPop = rightAnime.popularity ?? 0
+                  const leftFav = leftAnime.favourites ?? 0
+                  const rightFav = rightAnime.favourites ?? 0
+                  const leftEps = compareMetrics.left.totalEpisodes ?? 0
+                  const rightEps = compareMetrics.right.totalEpisodes ?? 0
+
+                  const statRows: Array<{
+                    label: string
+                    leftVal: string
+                    rightVal: string
+                    leftSub?: string
+                    rightSub?: string
+                    leftNum: number
+                    rightNum: number
+                  }> = [
+                    {
+                      label: 'Ortalama Puan',
+                      leftVal: leftScore ? `%${leftScore}` : '—',
+                      rightVal: rightScore ? `%${rightScore}` : '—',
+                      leftSub:
+                        compareMetrics.left.seasonCount > 1 && compareMetrics.left.peakScore
+                          ? `Zirve: %${compareMetrics.left.peakScore}`
+                          : undefined,
+                      rightSub:
+                        compareMetrics.right.seasonCount > 1 && compareMetrics.right.peakScore
+                          ? `Zirve: %${compareMetrics.right.peakScore}`
+                          : undefined,
+                      leftNum: leftScore,
+                      rightNum: rightScore,
+                    },
+                    {
+                      label: 'İzleyici (AniList)',
+                      leftVal: `${leftPop.toLocaleString('tr-TR')}`,
+                      rightVal: `${rightPop.toLocaleString('tr-TR')}`,
+                      leftNum: leftPop,
+                      rightNum: rightPop,
+                    },
+                    {
+                      label: 'Favori Sayısı',
+                      leftVal: leftFav > 0 ? `${leftFav.toLocaleString('tr-TR')}` : '—',
+                      rightVal: rightFav > 0 ? `${rightFav.toLocaleString('tr-TR')}` : '—',
+                      leftNum: leftFav,
+                      rightNum: rightFav,
+                    },
+                    {
+                      label: 'Toplam Bölüm',
+                      leftVal: leftEps
+                        ? `${leftEps.toLocaleString('tr-TR')}${compareMetrics.left.hasUnknownSeasonEpisodes ? '+' : ''} Bölüm`
+                        : 'Sürüyor',
+                      rightVal: rightEps
+                        ? `${rightEps.toLocaleString('tr-TR')}${compareMetrics.right.hasUnknownSeasonEpisodes ? '+' : ''} Bölüm`
+                        : 'Sürüyor',
+                      leftSub: `${formatEstHours(compareMetrics.left.totalEpisodes, leftAnime.duration)} • ${compareMetrics.left.seasonCount} sezon`,
+                      rightSub: `${formatEstHours(compareMetrics.right.totalEpisodes, rightAnime.duration)} • ${compareMetrics.right.seasonCount} sezon`,
+                      leftNum: leftEps,
+                      rightNum: rightEps,
+                    },
+                  ]
+
+                  return (
+                    <div className="rounded-2xl border border-white/10 bg-[#0e1220]/95 p-4 sm:p-6">
+                      <div className="flex flex-col divide-y divide-white/8">
+                        {statRows.map((row) => {
+                          const maxVal = Math.max(1, row.leftNum, row.rightNum)
+                          const leftPct = Math.round((row.leftNum / maxVal) * 100)
+                          const rightPct = Math.round((row.rightNum / maxVal) * 100)
+                          const leftLeads = row.leftNum > row.rightNum && row.leftNum > 0
+                          const rightLeads = row.rightNum > row.leftNum && row.rightNum > 0
+
+                          return (
+                            <div key={row.label} className="py-3.5 first:pt-0 last:pb-0">
+                              <div className="grid grid-cols-[1fr_auto_1fr] items-baseline gap-3">
+                                <div className="text-left">
+                                  <span
+                                    className={`font-display text-sm font-extrabold sm:text-base ${
+                                      leftLeads ? 'text-white' : 'text-slate-300'
+                                    }`}
+                                  >
+                                    {row.leftVal}
                                   </span>
-                                )}
-                                {compareMetrics.left.seasonCount > 1 &&
-                                  compareMetrics.left.peakScore && (
-                                    <span className="text-[10px] text-slate-400">
-                                      (Zirve: %{compareMetrics.left.peakScore})
+                                  {row.leftSub && (
+                                    <span className="block text-[11px] text-slate-400">
+                                      {row.leftSub}
                                     </span>
                                   )}
-                              </div>
-                            </td>
-                            <td className="px-4 py-3">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="font-display text-sm font-extrabold text-white">
-                                  {compareMetrics.right.averageScore
-                                    ? `%${compareMetrics.right.averageScore}`
-                                    : '—'}
+                                </div>
+
+                                <span className="text-center text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                  {row.label}
                                 </span>
-                                {(compareMetrics.right.averageScore ?? 0) >
-                                  (compareMetrics.left.averageScore ?? 0) && (
-                                  <span className="inline-flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                                    <Crown size={11} weight="fill" aria-hidden="true" />
-                                    Önde
+
+                                <div className="text-right">
+                                  <span
+                                    className={`font-display text-sm font-extrabold sm:text-base ${
+                                      rightLeads ? 'text-white' : 'text-slate-300'
+                                    }`}
+                                  >
+                                    {row.rightVal}
                                   </span>
-                                )}
-                                {compareMetrics.right.seasonCount > 1 &&
-                                  compareMetrics.right.peakScore && (
-                                    <span className="text-[10px] text-slate-400">
-                                      (Zirve: %{compareMetrics.right.peakScore})
+                                  {row.rightSub && (
+                                    <span className="block text-[11px] text-slate-400">
+                                      {row.rightSub}
                                     </span>
                                   )}
+                                </div>
                               </div>
-                            </td>
-                          </tr>
 
-                          {/* Popularity */}
-                          <tr>
-                            <th scope="row" className="px-4 py-3 font-semibold text-slate-300">
-                              Popülerlik
-                            </th>
-                            <td className="px-4 py-3 font-semibold text-slate-100">
-                              {leftAnime.popularity.toLocaleString('tr-TR')} izleyici
-                              {leftAnime.popularity > rightAnime.popularity && (
-                                <span className="ml-2 rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-bold text-rose-200">
-                                  Daha Popüler
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 font-semibold text-slate-100">
-                              {rightAnime.popularity.toLocaleString('tr-TR')} izleyici
-                              {rightAnime.popularity > leftAnime.popularity && (
-                                <span className="ml-2 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
-                                  Daha Popüler
-                                </span>
-                              )}
-                            </td>
-                          </tr>
+                              {/* Subtle Dual Proportional Bar (Calm, Zero Eye Strain) */}
+                              <div className="mt-2 grid grid-cols-2 gap-2">
+                                <div className="flex h-1.5 justify-end overflow-hidden rounded-full bg-white/[0.06]">
+                                  <div
+                                    className={`h-full rounded-full transition-[width] duration-300 ${
+                                      leftLeads ? 'bg-rose-400/80' : 'bg-slate-500/55'
+                                    }`}
+                                    style={{ width: `${Math.max(4, leftPct)}%` }}
+                                  />
+                                </div>
+                                <div className="flex h-1.5 justify-start overflow-hidden rounded-full bg-white/[0.06]">
+                                  <div
+                                    className={`h-full rounded-full transition-[width] duration-300 ${
+                                      rightLeads ? 'bg-sky-400/80' : 'bg-slate-500/55'
+                                    }`}
+                                    style={{ width: `${Math.max(4, rightPct)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
 
-                          {/* Total Episodes & Full Binge Watch Time across ALL seasons */}
-                          <tr>
-                            <th scope="row" className="px-4 py-3 font-semibold text-slate-300">
-                              Toplam Bölüm &amp; Süre
-                            </th>
-                            <td className="px-4 py-3 text-slate-200">
-                              <strong>
-                                {compareMetrics.left.totalEpisodes
-                                  ? `${compareMetrics.left.totalEpisodes}${compareMetrics.left.hasUnknownSeasonEpisodes ? '+' : ''} Bölüm`
-                                  : 'Sürüyor'}
-                              </strong>
-                              <span className="ml-1.5 text-slate-400">
-                                ({formatEstHours(compareMetrics.left.totalEpisodes, leftAnime.duration)})
+                      {/* Calm Studio & Shared Genres Footer */}
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-4 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] text-slate-400">Stüdyo:</span>
+                          {leftAnime.studios[0] && (
+                            <button
+                              type="button"
+                              onClick={() => jumpToStudio(leftAnime.studios[0])}
+                              className="cursor-pointer rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-200 fluid-transition hover:border-white/25 hover:text-white"
+                            >
+                              {leftAnime.studios[0]}
+                            </button>
+                          )}
+                          {rightAnime.studios[0] && rightAnime.studios[0] !== leftAnime.studios[0] && (
+                            <button
+                              type="button"
+                              onClick={() => jumpToStudio(rightAnime.studios[0])}
+                              className="cursor-pointer rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-200 fluid-transition hover:border-white/25 hover:text-white"
+                            >
+                              {rightAnime.studios[0]}
+                            </button>
+                          )}
+                        </div>
+
+                        {compareMetrics.sharedGenres.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[11px] text-slate-400">Ortak Türler:</span>
+                            {compareMetrics.sharedGenres.map((g) => (
+                              <span
+                                key={g}
+                                className="rounded-md border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-200"
+                              >
+                                {translateGenre(g)}
                               </span>
-                              {compareMetrics.left.seasonCount > 1 && (
-                                <span className="block text-[10px] text-slate-400">
-                                  Tüm sezonlar toplamı ({compareMetrics.left.seasonCount} sezon/parça)
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 text-slate-200">
-                              <strong>
-                                {compareMetrics.right.totalEpisodes
-                                  ? `${compareMetrics.right.totalEpisodes}${compareMetrics.right.hasUnknownSeasonEpisodes ? '+' : ''} Bölüm`
-                                  : 'Sürüyor'}
-                              </strong>
-                              <span className="ml-1.5 text-slate-400">
-                                ({formatEstHours(compareMetrics.right.totalEpisodes, rightAnime.duration)})
-                              </span>
-                              {compareMetrics.right.seasonCount > 1 && (
-                                <span className="block text-[10px] text-slate-400">
-                                  Tüm sezonlar toplamı ({compareMetrics.right.seasonCount} sezon/parça)
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-
-                          {/* Seasons */}
-                          <tr>
-                            <th scope="row" className="px-4 py-3 font-semibold text-slate-300">
-                              Sezon &amp; Yan Yapım
-                            </th>
-                            <td className="px-4 py-3 text-slate-200">
-                              <strong>
-                                {compareMetrics.left.seasonCount}{' '}
-                                {compareMetrics.left.seasonCount > 1 ? 'Sezon / Parça' : 'Sezon'}
-                              </strong>
-                              {compareMetrics.left.followUpCount > 0 && (
-                                <span className="ml-1.5 text-slate-400">
-                                  + {compareMetrics.left.followUpCount} yan yapım
-                                </span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3 text-slate-200">
-                              <strong>
-                                {compareMetrics.right.seasonCount}{' '}
-                                {compareMetrics.right.seasonCount > 1 ? 'Sezon / Parça' : 'Sezon'}
-                              </strong>
-                              {compareMetrics.right.followUpCount > 0 && (
-                                <span className="ml-1.5 text-slate-400">
-                                  + {compareMetrics.right.followUpCount} yan yapım
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-
-                          {/* Studio (Clickable -> jumps to Studio Explorer!) */}
-                          <tr>
-                            <th scope="row" className="px-4 py-3 font-semibold text-slate-300">
-                              Ana Stüdyo
-                            </th>
-                            <td className="px-4 py-3">
-                              {leftAnime.studios[0] ? (
-                                <button
-                                  type="button"
-                                  onClick={() => jumpToStudio(leftAnime.studios[0])}
-                                  className="cursor-pointer rounded-lg border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-xs font-semibold text-violet-100 fluid-transition hover:bg-violet-500/30"
-                                >
-                                  {leftAnime.studios[0]}
-                                </button>
-                              ) : (
-                                <span className="text-slate-400">Belirtilmedi</span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3">
-                              {rightAnime.studios[0] ? (
-                                <button
-                                  type="button"
-                                  onClick={() => jumpToStudio(rightAnime.studios[0])}
-                                  className="cursor-pointer rounded-lg border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-xs font-semibold text-violet-100 fluid-transition hover:bg-violet-500/30"
-                                >
-                                  {rightAnime.studios[0]}
-                                </button>
-                              ) : (
-                                <span className="text-slate-400">Belirtilmedi</span>
-                              )}
-                            </td>
-                          </tr>
-
-                          {/* Format & Year Range */}
-                          <tr>
-                            <th scope="row" className="px-4 py-3 font-semibold text-slate-300">
-                              Format &amp; Yayın Dönemi
-                            </th>
-                            <td className="px-4 py-3 text-slate-200">
-                              {translateFormat(leftAnime.format)} • {compareMetrics.left.yearRange}
-                            </td>
-                            <td className="px-4 py-3 text-slate-200">
-                              {translateFormat(rightAnime.format)} • {compareMetrics.right.yearRange}
-                            </td>
-                          </tr>
-
-                          {/* Status */}
-                          <tr>
-                            <th scope="row" className="px-4 py-3 font-semibold text-slate-300">
-                              Durum
-                            </th>
-                            <td className="px-4 py-3 text-slate-200">
-                              {translateStatus(leftAnime.status)}
-                            </td>
-                            <td className="px-4 py-3 text-slate-200">
-                              {translateStatus(rightAnime.status)}
-                            </td>
-                          </tr>
-
-                          {/* Genres */}
-                          <tr>
-                            <th scope="row" className="px-4 py-3 font-semibold text-slate-300">
-                              Türler
-                            </th>
-                            <td className="px-4 py-3">
-                              <div className="flex flex-wrap gap-1">
-                                {compareMetrics.sharedGenres.map((g) => (
-                                  <span
-                                    key={`ls-${g}`}
-                                    className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-200"
-                                  >
-                                    {translateGenre(g)}
-                                  </span>
-                                ))}
-                                {compareMetrics.leftOnlyGenres.map((g) => (
-                                  <span
-                                    key={`lo-${g}`}
-                                    className="rounded-md border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[10px] text-slate-300"
-                                  >
-                                    {translateGenre(g)}
-                                  </span>
-                                ))}
-                              </div>
-                            </td>
-                            <td className="px-4 py-3">
-                              <div className="flex flex-wrap gap-1">
-                                {compareMetrics.sharedGenres.map((g) => (
-                                  <span
-                                    key={`rs-${g}`}
-                                    className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-200"
-                                  >
-                                    {translateGenre(g)}
-                                  </span>
-                                ))}
-                                {compareMetrics.rightOnlyGenres.map((g) => (
-                                  <span
-                                    key={`ro-${g}`}
-                                    className="rounded-md border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[10px] text-slate-300"
-                                  >
-                                    {translateGenre(g)}
-                                  </span>
-                                ))}
-                              </div>
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </div>
-
-                    {compareMetrics.sharedGenres.length > 0 && (
-                      <p className="mt-3 text-[11px] text-slate-400">
-                        <span className="font-semibold text-emerald-300">Yeşil rozetler</span> iki animenin ortak türlerini gösterir. Stüdyo adına tıklayarak o stüdyonun diğer yapımlarını keşfedebilirsin.
-                      </p>
-                    )}
-                  </div>
-                </div>
+                  )
+                })()}
               </>
             )
           )}

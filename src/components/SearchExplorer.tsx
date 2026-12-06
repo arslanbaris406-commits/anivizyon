@@ -71,7 +71,7 @@ export const SearchExplorer = memo(function SearchExplorer({
     const controller = new AbortController()
     abortRef.current = controller
 
-    const debounceMs = query.trim().length <= 1 ? 50 : 90
+    const debounceMs = query.trim().length <= 1 ? 40 : 80
     const timer = window.setTimeout(() => {
       setFetchingKey(searchKey)
       void searchAniListAnime(query, selectedGenre, controller.signal)
@@ -98,11 +98,22 @@ export const SearchExplorer = memo(function SearchExplorer({
   const remoteSettled = remoteState !== null && remoteState.key === searchKey
   const isWaitingForRemote = !remoteSettled || fetchingKey === searchKey
 
-  // Always show instant local matches on every keystroke; merge with remote once settled.
-  // Never flash "not found" while debouncing or waiting on AniList!
+  // Always show instant popularity-sorted local matches on every keystroke; merge with remote once settled.
+  // Never wipe out popular matches or flash "not found" while typing letter-by-letter!
   const results = useMemo(() => {
     if (remoteSettled) {
-      if (remoteState.items.length > 0) return remoteState.items
+      if (remoteState.items.length > 0) {
+        // Keep instant local matches merged in case remote returned fewer items on short prefixes
+        if (remoteState.items.length >= 12 || instantResults.length === 0) {
+          return remoteState.items
+        }
+        const merged = new Map<number, AnimeItem>()
+        for (const item of remoteState.items) merged.set(item.id, item)
+        for (const item of instantResults) {
+          if (!merged.has(item.id)) merged.set(item.id, item)
+        }
+        return Array.from(merged.values()).slice(0, 15)
+      }
       return instantResults
     }
     if (instantResults.length > 0) return instantResults
@@ -126,7 +137,7 @@ export const SearchExplorer = memo(function SearchExplorer({
   return (
     <section
       id="kesfet"
-      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-6 px-4 py-9 sm:py-12 md:py-14"
+      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-20 px-4 py-9 sm:py-12 md:py-14"
     >
       <RevealOnScroll>
         <div className="mb-5">

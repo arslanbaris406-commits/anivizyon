@@ -7,11 +7,41 @@ interface SnowfallOverlayProps {
 interface Flake {
   x: number
   y: number
-  r: number
+  size: number
+  layer: 0 | 1 | 2
   speedY: number
   drift: number
   phase: number
+  phaseSpeed: number
   alpha: number
+  twinklePhase: number
+}
+
+function createSoftFlakeSprite(radius: number, softHalo: boolean): HTMLCanvasElement {
+  const pad = softHalo ? Math.ceil(radius * 2.4) : Math.ceil(radius * 1.5)
+  const dim = pad * 2
+  const off = document.createElement('canvas')
+  off.width = dim
+  off.height = dim
+  const octx = off.getContext('2d')
+  if (!octx) return off
+
+  const grad = octx.createRadialGradient(pad, pad, 0, pad, pad, pad)
+  if (softHalo) {
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)')
+    grad.addColorStop(0.32, 'rgba(232, 242, 255, 0.52)')
+    grad.addColorStop(0.68, 'rgba(210, 228, 255, 0.14)')
+    grad.addColorStop(1, 'rgba(210, 228, 255, 0)')
+  } else {
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.9)')
+    grad.addColorStop(0.55, 'rgba(232, 242, 255, 0.38)')
+    grad.addColorStop(1, 'rgba(232, 242, 255, 0)')
+  }
+  octx.fillStyle = grad
+  octx.beginPath()
+  octx.arc(pad, pad, pad, 0, Math.PI * 2)
+  octx.fill()
+  return off
 }
 
 export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
@@ -30,45 +60,102 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     let height = window.innerHeight
     let rafId = 0
     let paused = document.hidden
-    let isScrolling = false
-    let scrollFallbackTimer = 0
+
+    // Pre-render 3 soft-glow depth sprites once (faster than per-flake arc() and much gentler on eyes)
+    const sprites: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] = [
+      createSoftFlakeSprite(1.3, false),
+      createSoftFlakeSprite(2.2, true),
+      createSoftFlakeSprite(3.4, true),
+    ]
 
     const resize = () => {
       width = window.innerWidth
       height = window.innerHeight
-      canvas.width = width
-      canvas.height = height
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+      canvas.width = Math.round(width * dpr)
+      canvas.height = Math.round(height * dpr)
       canvas.style.width = `${width}px`
       canvas.style.height = `${height}px`
-      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
 
     resize()
 
-    // Lightweight count: gentle & unobtrusive New Year snowfall
-    const flakeCount = width < 768 ? 22 : 36
-    const flakes: Flake[] = Array.from({ length: flakeCount }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      r: 1.1 + Math.random() * 1.7,
-      speedY: 0.35 + Math.random() * 0.65,
-      drift: 0.18 + Math.random() * 0.35,
-      phase: Math.random() * Math.PI * 2,
-      alpha: 0.22 + Math.random() * 0.32,
-    }))
+    // Balanced multi-depth calm snowfall (eye-friendly, never stops on scroll)
+    const flakeCount = width < 768 ? 28 : 46
+    const flakes: Flake[] = Array.from({ length: flakeCount }, (_, idx) => {
+      const r = idx / flakeCount
+      const layer: 0 | 1 | 2 = r < 0.5 ? 0 : r < 0.86 ? 1 : 2
+      if (layer === 0) {
+        return {
+          x: Math.random() * width,
+          y: Math.random() * height,
+          size: 3.4 + Math.random() * 2.2,
+          layer,
+          speedY: 0.24 + Math.random() * 0.3,
+          drift: 0.12 + Math.random() * 0.18,
+          phase: Math.random() * Math.PI * 2,
+          phaseSpeed: 0.008 + Math.random() * 0.006,
+          alpha: 0.16 + Math.random() * 0.16,
+          twinklePhase: Math.random() * Math.PI * 2,
+        }
+      }
+      if (layer === 1) {
+        return {
+          x: Math.random() * width,
+          y: Math.random() * height,
+          size: 6.5 + Math.random() * 3.5,
+          layer,
+          speedY: 0.42 + Math.random() * 0.42,
+          drift: 0.22 + Math.random() * 0.28,
+          phase: Math.random() * Math.PI * 2,
+          phaseSpeed: 0.01 + Math.random() * 0.008,
+          alpha: 0.24 + Math.random() * 0.2,
+          twinklePhase: Math.random() * Math.PI * 2,
+        }
+      }
+      return {
+        x: Math.random() * width,
+        y: Math.random() * height,
+        size: 11 + Math.random() * 5,
+        layer,
+        speedY: 0.62 + Math.random() * 0.48,
+        drift: 0.32 + Math.random() * 0.34,
+        phase: Math.random() * Math.PI * 2,
+        phaseSpeed: 0.012 + Math.random() * 0.008,
+        alpha: 0.18 + Math.random() * 0.18,
+        twinklePhase: Math.random() * Math.PI * 2,
+      }
+    })
 
-    const drawStatic = () => {
+    const drawFrame = (dt: number, animate: boolean) => {
       ctx.clearRect(0, 0, width, height)
       for (const f of flakes) {
-        ctx.beginPath()
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2)
-        ctx.fillStyle = `rgba(241, 245, 255, ${f.alpha})`
-        ctx.fill()
+        if (animate) {
+          f.y += f.speedY * dt
+          f.phase += f.phaseSpeed * dt
+          f.twinklePhase += 0.018 * dt
+          f.x += (Math.sin(f.phase) * f.drift + 0.06) * dt
+
+          if (f.y > height + f.size) {
+            f.y = -f.size
+            f.x = Math.random() * width
+          }
+          if (f.x > width + f.size) f.x = -f.size
+          else if (f.x < -f.size) f.x = width + f.size
+        }
+
+        const twinkle = 0.84 + 0.16 * Math.sin(f.twinklePhase)
+        ctx.globalAlpha = f.alpha * twinkle
+        const sprite = sprites[f.layer]
+        const half = f.size * 0.5
+        ctx.drawImage(sprite, f.x - half, f.y - half, f.size, f.size)
       }
+      ctx.globalAlpha = 1
     }
 
     if (reducedMotion) {
-      drawStatic()
+      drawFrame(0, false)
       return
     }
 
@@ -76,44 +163,22 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     let lastDraw = 0
 
     const tick = (now: number) => {
-      if (paused || isScrolling) {
+      if (paused) {
         rafId = 0
         return
       }
       rafId = requestAnimationFrame(tick)
 
-      // Cap canvas redraws to ~30fps (or ~24fps on compact touch screens) to preserve GPU headroom
-      const minInterval = width < 768 ? 42 : 32
-      if (now - lastDraw < minInterval) return
-      const dt = Math.min((now - lastTime) / 16.667, 3)
+      // Smooth ~36fps cadence — silky continuous snow even while scrolling, minimal GPU footprint
+      if (now - lastDraw < 26) return
+      const dt = Math.min((now - lastTime) / 16.667, 2.5)
       lastTime = now
       lastDraw = now
-
-      ctx.clearRect(0, 0, width, height)
-      ctx.fillStyle = 'rgba(241, 245, 255, 0.36)'
-
-      for (const f of flakes) {
-        f.y += f.speedY * dt
-        f.phase += 0.012 * dt
-        f.x += Math.sin(f.phase) * f.drift * dt
-
-        if (f.y > height + 6) {
-          f.y = -6
-          f.x = Math.random() * width
-        }
-        if (f.x > width + 6) f.x = -6
-        else if (f.x < -6) f.x = width + 6
-
-        ctx.globalAlpha = f.alpha * 2
-        ctx.beginPath()
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2)
-        ctx.fill()
-      }
-      ctx.globalAlpha = 1
+      drawFrame(dt, true)
     }
 
     const start = () => {
-      if (rafId || paused || isScrolling) return
+      if (rafId || paused) return
       lastTime = performance.now()
       rafId = requestAnimationFrame(tick)
     }
@@ -125,71 +190,21 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
       }
     }
 
-    const supportsScrollEnd = 'onscrollend' in window
-
-    // Defer canvas redraws during active scroll using native scrollend (per defer-work-until-scroll-ends guide)
-    const onScrollStart = () => {
-      if (!isScrolling) {
-        isScrolling = true
-        stop()
-      }
-      if (!supportsScrollEnd) {
-        globalThis.clearTimeout(scrollFallbackTimer)
-        scrollFallbackTimer = globalThis.setTimeout(() => {
-          isScrolling = false
-          start()
-        }, 120)
-      }
-    }
-
-    const onScrollEnd = () => {
-      globalThis.clearTimeout(scrollFallbackTimer)
-      if (isScrolling) {
-        isScrolling = false
-        start()
-      }
-    }
-
     const onVisibilityChange = () => {
       paused = document.hidden
       if (paused) stop()
       else start()
     }
 
-    const onContentVisibilityChange = (event: Event) => {
-      const skipped = (event as Event & { skipped?: boolean }).skipped
-      if (skipped) {
-        paused = true
-        stop()
-      } else {
-        paused = document.hidden
-        if (!paused) start()
-      }
-    }
-
     window.addEventListener('resize', resize, { passive: true })
-    window.addEventListener('scroll', onScrollStart, { passive: true })
-    if (supportsScrollEnd) {
-      window.addEventListener('scrollend', onScrollEnd, { passive: true })
-    }
     document.addEventListener('visibilitychange', onVisibilityChange)
-    canvas.addEventListener('contentvisibilityautostatechange', onContentVisibilityChange)
 
     if (!paused) start()
 
     return () => {
       stop()
-      globalThis.clearTimeout(scrollFallbackTimer)
       window.removeEventListener('resize', resize)
-      window.removeEventListener('scroll', onScrollStart)
-      if (supportsScrollEnd) {
-        window.removeEventListener('scrollend', onScrollEnd)
-      }
       document.removeEventListener('visibilitychange', onVisibilityChange)
-      canvas.removeEventListener(
-        'contentvisibilityautostatechange',
-        onContentVisibilityChange,
-      )
     }
   }, [enabled])
 
