@@ -96,6 +96,10 @@ async function translateViaMyMemory(text: string): Promise<string | null> {
   }
 }
 
+export function getCachedTurkishSynopsis(id: number): string | null {
+  return readTrCache(id)
+}
+
 export async function getTurkishSynopsis(anime: AnimeItem): Promise<string> {
   const cached = readTrCache(anime.id)
   if (cached) return cached

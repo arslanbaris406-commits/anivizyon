@@ -26,23 +26,28 @@ interface HeroShowcaseProps {
   pollLeader: { anime: AnimeItem; votes: number } | null
   myListIds: Set<number>
   onOpenDetail: (anime: AnimeItem) => void
+  onPrefetchDetail?: (anime: AnimeItem) => void
   onToggleMyList: (anime: AnimeItem) => void
 }
 
 function UpcomingChip({
   anime,
   onOpenDetail,
+  onPrefetchDetail,
 }: {
   anime: AnimeItem
   onOpenDetail: (anime: AnimeItem) => void
+  onPrefetchDetail?: (anime: AnimeItem) => void
 }) {
   const countdown = useCountdown(anime.nextAiringEpisode?.airingAt)
   const title = getDisplayTitle(anime)
   return (
     <button
       type="button"
+      onPointerEnter={() => onPrefetchDetail?.(anime)}
+      onPointerDown={() => onPrefetchDetail?.(anime)}
       onClick={() => onOpenDetail(anime)}
-      className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-2 text-left fluid-transition hover:-translate-y-0.5 hover:border-rose-500/40 hover:bg-white/[0.07]"
+      className="flex w-[245px] shrink-0 snap-start min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border border-white/8 bg-white/[0.03] px-2.5 py-2 text-left fluid-transition hover:-translate-y-0.5 hover:border-rose-500/40 hover:bg-white/[0.07] sm:w-auto sm:shrink"
     >
       <img
         src={anime.coverImage || getPosterPlaceholderSvg(title)}
@@ -72,6 +77,7 @@ export const HeroShowcase = memo(function HeroShowcase({
   pollLeader,
   myListIds,
   onOpenDetail,
+  onPrefetchDetail,
   onToggleMyList,
 }: HeroShowcaseProps) {
   const [activeIndex, setActiveIndex] = useState(0)
@@ -158,7 +164,7 @@ export const HeroShowcase = memo(function HeroShowcase({
           className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#07080f]/88 via-transparent to-[#07080f]/22"
         />
 
-        <div className="relative z-10 mx-auto flex max-w-6xl flex-col justify-between gap-8 px-4 pt-9 pb-7 lg:min-h-[490px] lg:pt-12 lg:pb-8">
+        <div className="relative z-10 mx-auto flex max-w-6xl flex-col justify-between gap-5 px-4 pt-6 pb-5 sm:gap-7 sm:pt-9 sm:pb-7 lg:min-h-[490px] lg:gap-8 lg:pt-12 lg:pb-8">
           {!activeAnime ? (
             <div className="flex max-w-2xl flex-col gap-3 py-10">
               <div className="h-4 w-40 animate-pulse rounded bg-white/10" />
@@ -172,11 +178,13 @@ export const HeroShowcase = memo(function HeroShowcase({
           ) : (
             <div
               key={`stage-${activeAnime.id}`}
-              className="flex flex-col gap-6 md:flex-row md:items-end md:gap-7"
+              className="flex flex-col gap-4 md:flex-row md:items-end md:gap-7"
             >
-              {/* Animated Vertical Poster */}
+              {/* Animated Vertical Poster (Desktop & Tablet full-size) */}
               <button
                 type="button"
+                onPointerEnter={() => onPrefetchDetail?.(activeAnime)}
+                onPointerDown={() => onPrefetchDetail?.(activeAnime)}
                 onClick={() => onOpenDetail(activeAnime)}
                 aria-label={`${title} detayını aç`}
                 className="hero-poster-enter group relative hidden shrink-0 cursor-pointer overflow-hidden rounded-xl border border-white/18 shadow-[0_24px_50px_rgba(0,0,0,0.85)] md:block"
@@ -196,42 +204,67 @@ export const HeroShowcase = memo(function HeroShowcase({
 
               {/* Animated Title, Metadata & Actions */}
               <div className="hero-content-enter max-w-2xl flex-1">
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                  <span className="rounded bg-rose-600 px-2 py-0.5 uppercase tracking-wider text-white">
-                    {season.labelTr} Vitrini
-                  </span>
-                  {activeAnime.averageScore && (
-                    <span className="inline-flex items-center gap-1 rounded border border-amber-400/30 bg-black/60 px-2 py-0.5 text-amber-300">
-                      <Star size={12} weight="fill" aria-hidden="true" />
-                      %{activeAnime.averageScore}
+                {/* Mobile-only PC-style Poster + Title Side-by-Side Row */}
+                <div className="flex items-end gap-3.5 md:block">
+                  <button
+                    type="button"
+                    onPointerDown={() => onPrefetchDetail?.(activeAnime)}
+                    onClick={() => onOpenDetail(activeAnime)}
+                    aria-label={`${title} detayını aç`}
+                    className="hero-poster-enter relative shrink-0 cursor-pointer overflow-hidden rounded-xl border border-white/20 shadow-[0_16px_36px_rgba(0,0,0,0.85)] md:hidden"
+                  >
+                    <img
+                      src={posterUrl}
+                      alt={`${title} afişi`}
+                      width={96}
+                      height={136}
+                      decoding="async"
+                      className="h-[136px] w-[96px] object-cover"
+                    />
+                    <span className="absolute left-1.5 top-1.5 rounded bg-black/80 px-1.5 py-0.5 font-display text-[10px] font-bold text-white">
+                      #{String(safeIndex + 1).padStart(2, '0')}
                     </span>
-                  )}
-                  <span className="rounded border border-white/12 bg-black/55 px-2 py-0.5 text-slate-200">
-                    {translateFormat(activeAnime.format)}
-                    {activeAnime.episodes ? ` • ${activeAnime.episodes} Böl` : ''}
-                  </span>
-                  {activeAnime.studios[0] && (
-                    <span className="rounded border border-white/12 bg-black/55 px-2 py-0.5 text-slate-300">
-                      {activeAnime.studios[0]}
-                    </span>
-                  )}
-                  {activeAnime.nextAiringEpisode && countdown && (
-                    <span className="inline-flex items-center gap-1 rounded border border-rose-400/35 bg-rose-950/75 px-2 py-0.5 text-rose-200">
-                      <Clock size={12} weight="light" aria-hidden="true" />
-                      {activeAnime.nextAiringEpisode.episode}. Böl: {countdown}
-                    </span>
-                  )}
+                  </button>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold sm:gap-2 sm:text-[11px]">
+                      <span className="rounded bg-rose-600 px-2 py-0.5 uppercase tracking-wider text-white">
+                        {season.labelTr} Vitrini
+                      </span>
+                      {activeAnime.averageScore && (
+                        <span className="inline-flex items-center gap-1 rounded border border-amber-400/30 bg-black/60 px-2 py-0.5 text-amber-300">
+                          <Star size={12} weight="fill" aria-hidden="true" />
+                          %{activeAnime.averageScore}
+                        </span>
+                      )}
+                      <span className="rounded border border-white/12 bg-black/55 px-2 py-0.5 text-slate-200">
+                        {translateFormat(activeAnime.format)}
+                        {activeAnime.episodes ? ` • ${activeAnime.episodes} Böl` : ''}
+                      </span>
+                      {activeAnime.studios[0] && (
+                        <span className="hidden rounded border border-white/12 bg-black/55 px-2 py-0.5 text-slate-300 sm:inline-block">
+                          {activeAnime.studios[0]}
+                        </span>
+                      )}
+                      {activeAnime.nextAiringEpisode && countdown && (
+                        <span className="inline-flex items-center gap-1 rounded border border-rose-400/35 bg-rose-950/75 px-2 py-0.5 text-rose-200">
+                          <Clock size={12} weight="light" aria-hidden="true" />
+                          {activeAnime.nextAiringEpisode.episode}. Böl: {countdown}
+                        </span>
+                      )}
+                    </div>
+
+                    <h1 className="font-display mt-2 text-2xl font-extrabold leading-tight tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.75)] sm:mt-3 sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
+                      {title}
+                    </h1>
+                  </div>
                 </div>
 
-                <h1 className="font-display mt-3 text-3xl font-extrabold tracking-tight text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.75)] sm:text-4xl lg:text-[2.75rem] lg:leading-[1.1]">
-                  {title}
-                </h1>
-
-                <p className="mt-2.5 max-w-xl text-sm leading-relaxed text-slate-200">
+                <p className="mt-2.5 max-w-xl text-xs leading-relaxed text-slate-200 sm:text-sm">
                   {buildTurkishSummary(activeAnime)}
                 </p>
 
-                <div className="mt-3 flex flex-wrap gap-1.5">
+                <div className="mt-2.5 flex flex-wrap gap-1.5 sm:mt-3">
                   {activeAnime.genres.slice(0, 4).map((g) => (
                     <span
                       key={g}
@@ -242,11 +275,13 @@ export const HeroShowcase = memo(function HeroShowcase({
                   ))}
                 </div>
 
-                <div className="mt-5 flex flex-wrap items-center gap-2.5">
+                <div className="mt-4 flex flex-wrap items-center gap-2 sm:mt-5 sm:gap-2.5">
                   <button
                     type="button"
+                    onPointerEnter={() => onPrefetchDetail?.(activeAnime)}
+                    onPointerDown={() => onPrefetchDetail?.(activeAnime)}
                     onClick={() => onOpenDetail(activeAnime)}
-                    className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-lg bg-rose-600 px-5 py-2 text-xs font-bold text-white shadow-[0_10px_28px_rgba(244,63,94,0.38)] fluid-transition hover:bg-rose-500 active:scale-[0.97]"
+                    className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-[0_10px_28px_rgba(244,63,94,0.38)] fluid-transition hover:bg-rose-500 active:scale-[0.97] sm:min-h-[42px] sm:flex-none sm:px-5"
                   >
                     <Play size={14} weight="fill" aria-hidden="true" />
                     <span>İncele &amp; Sezonlar</span>
@@ -256,7 +291,7 @@ export const HeroShowcase = memo(function HeroShowcase({
                     type="button"
                     onClick={() => onToggleMyList(activeAnime)}
                     aria-pressed={inMyList}
-                    className={`inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-semibold fluid-transition active:scale-[0.97] ${
+                    className={`inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold fluid-transition active:scale-[0.97] sm:min-h-[42px] sm:flex-none sm:px-4 ${
                       inMyList
                         ? 'border-emerald-400/55 bg-emerald-500/20 text-emerald-100'
                         : 'border-white/20 bg-black/55 text-white hover:bg-white/15'
@@ -272,7 +307,7 @@ export const HeroShowcase = memo(function HeroShowcase({
 
                   <a
                     href="#top10"
-                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-slate-100 fluid-transition hover:border-rose-400/50 hover:bg-white/12"
+                    className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-slate-100 fluid-transition hover:border-rose-400/50 hover:bg-white/12 sm:min-h-[42px] sm:w-auto"
                   >
                     <span>Top 10’daki Animeler</span>
                     <ArrowUpRight size={14} weight="light" aria-hidden="true" />
@@ -284,15 +319,15 @@ export const HeroShowcase = memo(function HeroShowcase({
 
           {/* Auto-Rotating 5-Anime Spotlight Filmstrip + Pause/Play Control (WCAG 2.2.2) */}
           {slides.length > 1 && (
-            <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2.5">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-300">
+            <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:pt-2">
+              <div className="flex shrink-0 items-center gap-2.5">
+                <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-300">
                   Sezonun Öne Çıkanları
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsPaused((prev) => !prev)}
-                  className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-white/15 bg-black/55 px-2.5 text-[11px] font-medium text-slate-200 fluid-transition hover:border-rose-400/50 hover:text-white"
+                  className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-white/15 bg-black/55 px-2.5 text-[11px] font-medium text-slate-200 fluid-transition hover:border-rose-400/50 hover:text-white"
                   title={isPaused ? 'Otomatik geçişi başlat' : 'Otomatik geçişi duraklat'}
                 >
                   {isPaused ? (
@@ -312,7 +347,7 @@ export const HeroShowcase = memo(function HeroShowcase({
               <div
                 role="group"
                 aria-label="Vitrin animelerini değiştir"
-                className="flex items-center gap-2 overflow-x-auto pb-1"
+                className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-0.5"
               >
                 {slides.map((slide, idx) => {
                   const selected = idx === safeIndex
@@ -364,13 +399,13 @@ export const HeroShowcase = memo(function HeroShowcase({
 
       {/* Compact Live Airing Strip & Real Community Poll Card */}
       <div className="relative z-10 border-t border-white/8 bg-[#0a0c15]/95">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="mx-auto flex max-w-6xl flex-col gap-2.5 px-4 py-3 sm:gap-3 sm:py-3.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="no-scrollbar flex flex-1 snap-x snap-mandatory gap-2 overflow-x-auto sm:grid sm:grid-cols-3 sm:overflow-visible">
             {upcomingList.length === 0
               ? Array.from({ length: 3 }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="h-14 animate-pulse rounded-lg border border-white/8 bg-white/[0.03]"
+                    className="h-14 w-[245px] shrink-0 animate-pulse rounded-lg border border-white/8 bg-white/[0.03] sm:w-auto"
                   />
                 ))
               : upcomingList
@@ -380,6 +415,7 @@ export const HeroShowcase = memo(function HeroShowcase({
                       key={anime.id}
                       anime={anime}
                       onOpenDetail={onOpenDetail}
+                      onPrefetchDetail={onPrefetchDetail}
                     />
                   ))}
           </div>

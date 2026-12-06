@@ -246,7 +246,19 @@ h4,
     var(--header-bg-edge) 100%
   );
   box-shadow: 0 10px 30px -12px rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(18px);
+  backdrop-filter: blur(10px);
+}
+
+@media (max-width: 1023px), (pointer: coarse) {
+  .site-header {
+    backdrop-filter: none;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--color-surface) 97%, transparent) 0%,
+      color-mix(in srgb, var(--color-bg) 97%, transparent) 50%,
+      color-mix(in srgb, var(--color-surface) 97%, transparent) 100%
+    );
+  }
 }
 
 .site-header .header-inner > * {
@@ -273,9 +285,8 @@ h4,
 }
 
 .nav-drawer::backdrop {
-  background: rgba(0, 0, 0, 0.92);
-  opacity: calc(var(--drawer-backdrop) * 0.72);
-  backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.9);
+  opacity: calc(var(--drawer-backdrop) * 0.74);
 }
 
 .nav-drawer-scroller {
@@ -595,15 +606,15 @@ h4,
 
 @media (prefers-reduced-motion: no-preference) {
   .hero-backdrop-enter {
-    animation: hero-backdrop-in 850ms var(--ease-fluid) both;
+    animation: hero-backdrop-in 520ms var(--ease-fluid) both;
   }
 
   .hero-content-enter {
-    animation: hero-content-in 560ms var(--ease-fluid) both;
+    animation: hero-content-in 340ms var(--ease-fluid) both;
   }
 
   .hero-poster-enter {
-    animation: hero-poster-in 620ms var(--ease-fluid) both;
+    animation: hero-poster-in 380ms var(--ease-fluid) both;
   }
 
   .spotlight-progress-bar {
@@ -633,11 +644,11 @@ h4,
   }
 }
 
-/* Native CSS Scroll-Driven View Timeline reveals per scroll-entry-exit-effects guide */
+/* Native CSS Scroll-Driven View Timeline reveals (desktop fine-pointer only to keep mobile touch scroll 60fps) */
 @keyframes scroll-card-enter {
   from {
     opacity: 0;
-    transform: translate3d(0, 26px, 0) scale(0.96);
+    transform: translate3d(0, 20px, 0) scale(0.97);
   }
   to {
     opacity: 1;
@@ -645,13 +656,20 @@ h4,
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
+@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   @supports ((animation-timeline: view()) and (animation-range: entry)) {
     .scroll-card-item {
       animation: scroll-card-enter auto linear backwards;
       animation-timeline: view();
-      animation-range: entry 0% entry 28%;
+      animation-range: entry 0% entry 24%;
     }
+  }
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .stagger-grid > .stagger-item {
+    animation-duration: 240ms;
+    --stagger-time: 18ms;
   }
 }
 
@@ -675,18 +693,24 @@ h4,
   }
 }
 
-/* Accessible single-row horizontal tablist with border-block-end indicator */
+/* Accessible single-row horizontal tablist & touch-safe scrollers */
+.tab-scroller,
+.no-scrollbar {
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+}
+
+.tab-scroller::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 .tab-scroller {
   display: flex;
   flex-wrap: nowrap;
   overflow-x: auto;
   scroll-snap-type: inline proximity;
-  scrollbar-width: none;
   gap: 0.25rem;
-}
-
-.tab-scroller::-webkit-scrollbar {
-  display: none;
 }
 
 .genre-tab {
@@ -708,11 +732,11 @@ h4,
   border-radius: 999px;
 }
 
-/* Spacious Cinema Native modal <dialog> styling & Top-Layer animations */
+/* Spacious Cinema Native modal <dialog> styling & GPU-only Top-Layer animations (per animate-to-from-top-layer guide) */
 dialog.anime-dialog {
   margin: auto;
-  max-width: min(940px, calc(100vw - 2rem));
-  max-height: min(88dvh, 840px);
+  max-width: min(940px, calc(100vw - 1rem));
+  max-height: min(90dvh, 840px);
   width: 100%;
   padding: 0;
   border: none;
@@ -721,14 +745,21 @@ dialog.anime-dialog {
   overflow: visible;
   opacity: 0;
   transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.26s;
-  transition-timing-function: var(--ease-fluid);
+  transition-duration: 0.21s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   transition-behavior: allow-discrete;
+}
+
+@media (min-width: 640px) {
+  dialog.anime-dialog {
+    max-width: min(940px, calc(100vw - 2rem));
+    max-height: min(88dvh, 840px);
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   dialog.anime-dialog {
-    transform: scale(0.96) translateY(8px);
+    transform: translate3d(0, 14px, 0) scale(0.965);
   }
 }
 
@@ -738,51 +769,49 @@ dialog.anime-dialog:modal {
 
 dialog.anime-dialog::backdrop {
   background-color: rgba(4, 5, 10, 0);
-  backdrop-filter: blur(0px);
   overflow: hidden;
   overscroll-behavior: contain;
-  transition-property: background-color, backdrop-filter, display, overlay;
-  transition-duration: 0.24s;
-  transition-timing-function: var(--ease-fluid);
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.19s;
+  transition-timing-function: ease-out;
   transition-behavior: allow-discrete;
 }
 
 dialog.anime-dialog[open]:where(:not([data-closing])) {
   opacity: 1;
-}
-
-@starting-style {
-  dialog.anime-dialog[open]:where(:not([data-closing])) {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  dialog.anime-dialog[open]:where(:not([data-closing])) {
-    transform: scale(1) translateY(0);
-  }
+  will-change: transform, opacity;
 
   @starting-style {
-    dialog.anime-dialog[open]:where(:not([data-closing])) {
-      transform: scale(0.96) translateY(8px);
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translate3d(0, 0, 0) scale(1);
+
+    @starting-style {
+      transform: translate3d(0, 14px, 0) scale(0.965);
+    }
+  }
+
+  &::backdrop {
+    background-color: rgba(4, 5, 10, 0.84);
+
+    @starting-style {
+      background-color: rgba(4, 5, 10, 0);
     }
   }
 }
 
-dialog.anime-dialog[open]:where(:not([data-closing]))::backdrop {
-  background-color: rgba(4, 5, 10, 0.8);
-  backdrop-filter: blur(6px);
-
-  @starting-style {
-    background-color: rgba(4, 5, 10, 0);
-    backdrop-filter: blur(0px);
-  }
+.modal-scroll-body {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 @media (prefers-reduced-motion: reduce) {
   dialog.anime-dialog,
   dialog.anime-dialog::backdrop {
-    transition-duration: 0.12s;
+    transition-duration: 0.1s;
   }
 }
 
@@ -808,10 +837,9 @@ input[type="search"]::-webkit-search-cancel-button {
   appearance: none;
 }
 
-/* Defer rendering of strictly below-the-fold sections per defer-rendering-heavy-content */
+/* Isolate section layout/style without mid-scroll height jumps on mobile/desktop */
 .deferred-section {
-  content-visibility: auto;
-  contain-intrinsic-size: auto none auto 640px;
+  contain: layout style;
 }
 
 /* Instant SPA View State Caching (faster-spa-view-transitions)
@@ -838,6 +866,7 @@ input[type="search"]::-webkit-search-cancel-button {
 .hub-tablist {
   scrollbar-width: none;
   scroll-snap-type: inline proximity;
+  touch-action: pan-x pan-y;
 }
 
 .hub-tablist::-webkit-scrollbar {

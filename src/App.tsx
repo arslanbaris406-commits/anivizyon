@@ -51,6 +51,7 @@ const loadAnimeDetailModal = () => import('./components/AnimeDetailModal')
 const AnimeDetailModal = lazy(loadAnimeDetailModal)
 const loadDiscoveryHub = () => import('./components/DiscoveryHub')
 const DiscoveryHub = lazy(loadDiscoveryHub)
+const EMPTY_ANIME_LIST: AnimeItem[] = []
 
 const STORAGE_KEYS = {
   theme: 'anivizyon_theme_v2',
@@ -226,6 +227,34 @@ export function App() {
 
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [selectedAnime, setSelectedAnime] = useState<AnimeItem | null>(null)
+  const [modalWarmed, setModalWarmed] = useState(false)
+
+  // Warm-preload AnimeDetailModal chunk right after initial paint so first click opens in 1 frame
+  useEffect(() => {
+    let cancelled = false
+    const warm = () => {
+      void loadAnimeDetailModal().then(() => {
+        if (!cancelled) setModalWarmed(true)
+      })
+    }
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(warm, { timeout: 600 })
+      return () => {
+        cancelled = true
+        window.cancelIdleCallback(id)
+      }
+    }
+    const timer = globalThis.setTimeout(warm, 260)
+    return () => {
+      cancelled = true
+      globalThis.clearTimeout(timer)
+    }
+  }, [])
+
+  const handlePrefetchAnime = useCallback((anime: AnimeItem) => {
+    void loadAnimeDetailModal()
+    void fetchAnimeDetailById(anime.id)
+  }, [])
 
   const lastSnapshotJsonRef = useRef<string>('')
   const myListRef = useRef<AnimeItem[]>(myList)
@@ -876,6 +905,7 @@ export function App() {
             pollLeader={pollLeader}
             myListIds={myListIds}
             onOpenDetail={setSelectedAnime}
+            onPrefetchDetail={handlePrefetchAnime}
             onToggleMyList={handleToggleMyList}
           />
 
@@ -885,18 +915,20 @@ export function App() {
             safeMode={safeMode}
             myListIds={myListIds}
             onOpenDetail={setSelectedAnime}
+            onPrefetchDetail={handlePrefetchAnime}
             onToggleMyList={handleToggleMyList}
           />
 
           <ThemeTop10Section
             activeTheme={activeTheme}
             onSelectTheme={setActiveTheme}
-            items={themeCache[activeTheme] ?? []}
+            items={themeCache[activeTheme] ?? EMPTY_ANIME_LIST}
             loading={themeLoading}
             safeMode={safeMode}
             onToggleSafeMode={handleToggleSafeMode}
             myListIds={myListIds}
             onOpenDetail={setSelectedAnime}
+            onPrefetchDetail={handlePrefetchAnime}
             onToggleMyList={handleToggleMyList}
           />
 
@@ -913,6 +945,7 @@ export function App() {
             onAddQuickAnime={handleToggleMyList}
             quickSuggestions={quickSuggestions}
             onOpenDetail={setSelectedAnime}
+            onPrefetchDetail={handlePrefetchAnime}
             onNotify={showToast}
           />
 
@@ -920,6 +953,7 @@ export function App() {
             safeMode={safeMode}
             myListIds={myListIds}
             onOpenDetail={setSelectedAnime}
+            onPrefetchDetail={handlePrefetchAnime}
             onToggleMyList={handleToggleMyList}
           />
         </div>
@@ -982,12 +1016,12 @@ export function App() {
         </div>
       )}
 
-      {selectedAnime && (
+      {(modalWarmed || selectedAnime) && (
         <Suspense fallback={null}>
           <AnimeDetailModal
             anime={selectedAnime}
             voterToken={voterToken}
-            isInMyList={myListIds.has(selectedAnime.id)}
+            isInMyList={selectedAnime ? myListIds.has(selectedAnime.id) : false}
             toastMsg={toastMsg}
             comments={comments}
             vibeCounts={vibeCounts}

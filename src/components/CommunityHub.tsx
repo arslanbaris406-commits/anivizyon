@@ -45,6 +45,7 @@ interface CommunityHubProps {
   onAddQuickAnime: (anime: AnimeItem) => void
   quickSuggestions: AnimeItem[]
   onOpenDetail: (anime: AnimeItem) => void
+  onPrefetchDetail?: (anime: AnimeItem) => void
   onNotify: (msg: string) => void
 }
 
@@ -61,6 +62,7 @@ export const CommunityHub = memo(function CommunityHub({
   onAddQuickAnime,
   quickSuggestions,
   onOpenDetail,
+  onPrefetchDetail,
   onNotify,
 }: CommunityHubProps) {
   const [listTitle, setListTitle] = useState(() => {
@@ -479,7 +481,7 @@ export const CommunityHub = memo(function CommunityHub({
   return (
     <section
       id="topluluk"
-      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-6 px-4 py-12 md:py-14"
+      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-6 px-4 py-9 sm:py-12 md:py-14"
     >
       <RevealOnScroll>
         <div className="mb-7">
@@ -503,7 +505,7 @@ export const CommunityHub = memo(function CommunityHub({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Weekly Community Poll — Redesigned Cinema Leaderboard + Mini Search + #11 Pin */}
         <div className="bezel-outer lg:col-span-6">
-          <div className="bezel-inner flex h-full flex-col p-5 sm:p-6">
+          <div className="bezel-inner flex h-full flex-col p-4 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/35 bg-rose-500/12 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-rose-300">
@@ -680,6 +682,8 @@ export const CommunityHub = memo(function CommunityHub({
 
                       <button
                         type="button"
+                        onPointerEnter={() => onPrefetchDetail?.(anime)}
+                        onPointerDown={() => onPrefetchDetail?.(anime)}
                         onClick={() => onOpenDetail(anime)}
                         className="relative h-11 w-8 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-white/12 bg-black"
                       >
@@ -693,6 +697,8 @@ export const CommunityHub = memo(function CommunityHub({
 
                       <button
                         type="button"
+                        onPointerEnter={() => onPrefetchDetail?.(anime)}
+                        onPointerDown={() => onPrefetchDetail?.(anime)}
                         onClick={() => onOpenDetail(anime)}
                         className="min-w-0 flex-1 cursor-pointer text-left"
                       >

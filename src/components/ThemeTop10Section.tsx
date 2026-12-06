@@ -14,6 +14,7 @@ interface ThemeTop10SectionProps {
   onToggleSafeMode: () => void
   myListIds: Set<number>
   onOpenDetail: (anime: AnimeItem) => void
+  onPrefetchDetail?: (anime: AnimeItem) => void
   onToggleMyList: (anime: AnimeItem) => void
 }
 
@@ -26,6 +27,7 @@ export const ThemeTop10Section = memo(function ThemeTop10Section({
   onToggleSafeMode,
   myListIds,
   onOpenDetail,
+  onPrefetchDetail,
   onToggleMyList,
 }: ThemeTop10SectionProps) {
   const [listLimit, setListLimit] = useState<10 | 20>(10)
@@ -80,7 +82,7 @@ export const ThemeTop10Section = memo(function ThemeTop10Section({
   return (
     <section
       id="top10"
-      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-6 px-4 py-12 md:py-14"
+      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-6 px-4 py-9 sm:py-12 md:py-14"
     >
       <RevealOnScroll>
         <div className="mb-5 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
@@ -219,7 +221,7 @@ export const ThemeTop10Section = memo(function ThemeTop10Section({
         </div>
 
         {loading && items.length === 0 ? (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
             {Array.from({ length: listLimit }).map((_, idx) => (
               <div
                 key={idx}
@@ -228,7 +230,7 @@ export const ThemeTop10Section = memo(function ThemeTop10Section({
             ))}
           </div>
         ) : (
-          <div className="stagger-grid grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="stagger-grid grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
             {items.slice(0, listLimit).map((anime, index) => (
               <AnimeCard
                 key={anime.id}
@@ -237,6 +239,7 @@ export const ThemeTop10Section = memo(function ThemeTop10Section({
                 safeMode={safeMode}
                 isInMyList={myListIds.has(anime.id)}
                 onOpenDetail={onOpenDetail}
+                onPrefetchDetail={onPrefetchDetail}
                 onToggleMyList={onToggleMyList}
               />
             ))}

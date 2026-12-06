@@ -30,6 +30,8 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     let height = window.innerHeight
     let rafId = 0
     let paused = document.hidden
+    let isScrolling = false
+    let scrollFallbackTimer = 0
 
     const resize = () => {
       width = window.innerWidth
@@ -74,11 +76,15 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     let lastDraw = 0
 
     const tick = (now: number) => {
-      if (paused) return
+      if (paused || isScrolling) {
+        rafId = 0
+        return
+      }
       rafId = requestAnimationFrame(tick)
 
-      // Cap canvas redraws to ~30fps — identical soft snowfall look at ~70% lower GPU load
-      if (now - lastDraw < 32) return
+      // Cap canvas redraws to ~30fps (or ~24fps on compact touch screens) to preserve GPU headroom
+      const minInterval = width < 768 ? 42 : 32
+      if (now - lastDraw < minInterval) return
       const dt = Math.min((now - lastTime) / 16.667, 3)
       lastTime = now
       lastDraw = now
@@ -107,7 +113,7 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     }
 
     const start = () => {
-      if (rafId) return
+      if (rafId || paused || isScrolling) return
       lastTime = performance.now()
       rafId = requestAnimationFrame(tick)
     }
@@ -116,6 +122,31 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
       if (rafId) {
         cancelAnimationFrame(rafId)
         rafId = 0
+      }
+    }
+
+    const supportsScrollEnd = 'onscrollend' in window
+
+    // Defer canvas redraws during active scroll using native scrollend (per defer-work-until-scroll-ends guide)
+    const onScrollStart = () => {
+      if (!isScrolling) {
+        isScrolling = true
+        stop()
+      }
+      if (!supportsScrollEnd) {
+        globalThis.clearTimeout(scrollFallbackTimer)
+        scrollFallbackTimer = globalThis.setTimeout(() => {
+          isScrolling = false
+          start()
+        }, 120)
+      }
+    }
+
+    const onScrollEnd = () => {
+      globalThis.clearTimeout(scrollFallbackTimer)
+      if (isScrolling) {
+        isScrolling = false
+        start()
       }
     }
 
@@ -137,6 +168,10 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     }
 
     window.addEventListener('resize', resize, { passive: true })
+    window.addEventListener('scroll', onScrollStart, { passive: true })
+    if (supportsScrollEnd) {
+      window.addEventListener('scrollend', onScrollEnd, { passive: true })
+    }
     document.addEventListener('visibilitychange', onVisibilityChange)
     canvas.addEventListener('contentvisibilityautostatechange', onContentVisibilityChange)
 
@@ -144,7 +179,12 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
 
     return () => {
       stop()
+      globalThis.clearTimeout(scrollFallbackTimer)
       window.removeEventListener('resize', resize)
+      window.removeEventListener('scroll', onScrollStart)
+      if (supportsScrollEnd) {
+        window.removeEventListener('scrollend', onScrollEnd)
+      }
       document.removeEventListener('visibilitychange', onVisibilityChange)
       canvas.removeEventListener(
         'contentvisibilityautostatechange',

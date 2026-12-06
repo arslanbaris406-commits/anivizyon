@@ -17,8 +17,11 @@ import {
   X,
 } from './icons'
 import {
+  startTransition,
   useEffect,
   useId,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -40,7 +43,7 @@ import {
   extractInstantFranchiseFromItem,
   fetchAnimeDetailById,
 } from '../services/anilist'
-import { getTurkishSynopsis } from '../services/translateTr'
+import { getCachedTurkishSynopsis, getTurkishSynopsis } from '../services/translateTr'
 import type {
   AnimeItem,
   CommunityComment,
@@ -52,7 +55,6 @@ import {
   closeTopLayerDialog,
   formatAiringDateIstanbul,
   isImeComposing,
-  safeSetHTML,
 } from '../utils/webPlatform'
 
 interface AnimeDetailModalProps {
@@ -97,7 +99,7 @@ export function AnimeDetailModal({
   onToggleVibeVote,
 }: AnimeDetailModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
-  const synopsisRef = useRef<HTMLDivElement>(null)
+  const scrollBodyRef = useRef<HTMLDivElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
   const lastSubmitRef = useRef<{ text: string; at: number } | null>(null)
   const headingId = useId()
@@ -127,60 +129,81 @@ export function AnimeDetailModal({
   useEffect(() => {
     if (!anime) return
     let active = true
+    let tailTimer = 0
     void fetchAnimeDetailById(anime.id).then((rich) => {
       if (!active || !rich) return
-      setFetchedDetail({ id: anime.id, data: rich })
-      if (rich.franchise) {
-        const nextFranchise = rich.franchise
-        setFranchiseData((prev) => {
-          if (
-            prev &&
-            prev.seasons.length >= nextFranchise.seasons.length &&
-            prev.seasons.some((s) => s.id === rich.id)
-          ) {
-            return prev
-          }
-          return nextFranchise
-        })
-        if (nextFranchise.seasons.length >= 2) {
+      startTransition(() => {
+        setFetchedDetail({ id: anime.id, data: rich })
+        if (rich.franchise) {
+          const nextFranchise = rich.franchise
+          setFranchiseData((prev) => {
+            if (
+              prev &&
+              prev.seasons.length >= nextFranchise.seasons.length &&
+              prev.seasons.some((s) => s.id === rich.id)
+            ) {
+              return prev
+            }
+            return nextFranchise
+          })
+        }
+      })
+
+      if (rich.franchise && rich.franchise.seasons.length >= 2) {
+        const seedFranchise = rich.franchise
+        // Defer secondary franchise hops until after the 210ms entrance animation finishes
+        tailTimer = window.setTimeout(() => {
           void (async () => {
-            let current = nextFranchise
+            let current = seedFranchise
             for (let hop = 0; hop < 3; hop++) {
               const extended = await extendFranchiseTail(current)
               if (!active) return
               if (extended.seasons.length <= current.seasons.length) break
               current = extended
-              setFranchiseData(current)
+              startTransition(() => {
+                setFranchiseData(current)
+              })
             }
           })()
-        }
+        }, 240)
       }
     })
     return () => {
       active = false
+      window.clearTimeout(tailTimer)
     }
   }, [anime])
 
   useEffect(() => {
     if (!detail) return
+    const syncCached = getCachedTurkishSynopsis(detail.id)
+    if (syncCached) return
     let active = true
-    void getTurkishSynopsis(detail).then((trText) => {
-      if (active) {
-        setTranslatedSynopsis({ id: detail.id, text: trText })
-      }
-    })
+    const timer = window.setTimeout(() => {
+      void getTurkishSynopsis(detail).then((trText) => {
+        if (active) {
+          startTransition(() => {
+            setTranslatedSynopsis({ id: detail.id, text: trText })
+          })
+        }
+      })
+    }, 180)
     return () => {
       active = false
+      window.clearTimeout(timer)
     }
   }, [detail])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
 
     if (anime) {
       if (!dialog.open) {
         dialog.showModal()
+      }
+      if (scrollBodyRef.current) {
+        scrollBodyRef.current.scrollTop = 0
       }
     } else if (dialog.open) {
       void closeTopLayerDialog(dialog)
@@ -216,21 +239,22 @@ export function AnimeDetailModal({
     }
   }, [onClose])
 
-  const turkishBody =
-    detail && translatedSynopsis?.id === detail.id
-      ? translatedSynopsis.text
-      : null
+  const turkishBody = detail
+    ? (translatedSynopsis?.id === detail.id
+        ? translatedSynopsis.text
+        : getCachedTurkishSynopsis(detail.id))
+    : null
 
-  useEffect(() => {
-    const el = synopsisRef.current
-    if (!el || !turkishBody) return
-    const paragraphsHtml = turkishBody
-      .split(/\n+/)
-      .filter((line) => line.trim().length > 0)
-      .map((line) => `<p>${line.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p>`)
-      .join('')
-    void safeSetHTML(el, paragraphsHtml)
-  }, [turkishBody])
+  const turkishParagraphs = useMemo(
+    () =>
+      turkishBody
+        ? turkishBody
+            .split(/\n+/)
+            .map((line) => line.trim())
+            .filter((line) => line.length > 0)
+        : [],
+    [turkishBody],
+  )
 
   const requestClose = () => {
     const dialog = dialogRef.current
@@ -297,11 +321,9 @@ export function AnimeDetailModal({
   const activeSeasons = resolvedFranchise?.seasons ?? []
   const activeFollowUps = resolvedFranchise?.followUps ?? []
   const overallSeriesEpisodes =
-    activeSeasons.length > 1
-      ? activeSeasons.reduce(
-          (sum, s) => sum + (typeof s.episodes === 'number' && s.episodes > 0 ? s.episodes : 0),
-          0,
-        )
+    activeSeasons.length > 1 &&
+    activeSeasons.every((s) => typeof s.episodes === 'number' && s.episodes > 0)
+      ? activeSeasons.reduce((sum, s) => sum + (s.episodes ?? 0), 0)
       : 0
 
   const youtubeOfficialSearchUrl = displayAnime
@@ -322,9 +344,12 @@ export function AnimeDetailModal({
     >
       {displayAnime && (
         <div className="bezel-outer shadow-[0_32px_96px_rgba(0,0,0,0.95)]">
-          <div className="bezel-inner custom-scroller max-h-[86dvh] overflow-y-auto overflow-x-hidden">
+          <div
+            ref={scrollBodyRef}
+            className="bezel-inner custom-scroller modal-scroll-body max-h-[89dvh] overflow-y-auto overflow-x-hidden sm:max-h-[86dvh]"
+          >
             {/* Full-Bleed Cinema Modal Header Banner */}
-            <div className="relative h-36 w-full overflow-hidden sm:h-44">
+            <div className="relative h-28 w-full overflow-hidden sm:h-44">
               {bannerSrc ? (
                 <img
                   src={bannerSrc}
@@ -351,30 +376,30 @@ export function AnimeDetailModal({
             </div>
 
             {/* Overlapping Poster + Title + Primary CTA Bar */}
-            <div className="relative px-5 pb-6 sm:px-8 sm:pb-8">
-              <div className="-mt-16 flex flex-col gap-4 sm:-mt-20 sm:flex-row sm:items-end sm:gap-6">
+            <div className="relative px-4 pb-6 sm:px-8 sm:pb-8">
+              <div className="-mt-12 flex flex-row items-end gap-3.5 sm:-mt-20 sm:gap-6">
                 <img
                   src={
                     displayAnime.coverImage ||
                     getPosterPlaceholderSvg(getDisplayTitle(displayAnime))
                   }
                   alt={`${getDisplayTitle(displayAnime)} kapak görseli`}
-                  className="aspect-[3/4] w-28 shrink-0 rounded-xl border border-white/20 object-cover shadow-[0_20px_45px_rgba(0,0,0,0.85)] sm:w-36"
+                  className="aspect-[3/4] w-24 shrink-0 rounded-xl border border-white/20 object-cover shadow-[0_20px_45px_rgba(0,0,0,0.85)] sm:w-36"
                 />
 
-                <div className="min-w-0 flex-1 pb-1">
+                <div className="min-w-0 flex-1 pb-0.5 sm:pb-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center rounded border border-rose-500/40 bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-rose-100">
+                    <span className="inline-flex items-center rounded border border-rose-500/40 bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-rose-100 sm:px-2.5 sm:text-[11px]">
                       {translateFormat(displayAnime.format)} •{' '}
                       {translateStatus(displayAnime.status)}
                     </span>
                     {seasonText && (
-                      <span className="rounded border border-white/15 bg-black/50 px-2.5 py-0.5 text-[11px] text-slate-200">
+                      <span className="rounded border border-white/15 bg-black/50 px-2 py-0.5 text-[10px] text-slate-200 sm:px-2.5 sm:text-[11px]">
                         {seasonText}
                       </span>
                     )}
                     {displayAnime.averageScore && (
-                      <span className="inline-flex items-center gap-1 rounded border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">
+                      <span className="inline-flex items-center gap-1 rounded border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300 sm:px-2.5 sm:text-[11px]">
                         <Star size={12} weight="fill" aria-hidden="true" />
                         %{displayAnime.averageScore}
                       </span>
@@ -383,17 +408,17 @@ export function AnimeDetailModal({
 
                   <h1
                     id={headingId}
-                    className="font-display mt-2 text-2xl font-extrabold tracking-tight text-white sm:text-3xl"
+                    className="font-display mt-1.5 text-xl font-extrabold leading-tight tracking-tight text-white sm:mt-2 sm:text-3xl"
                   >
                     {getDisplayTitle(displayAnime)}
                   </h1>
                   {displayAnime.title.native && (
-                    <p className="mt-0.5 truncate text-xs text-slate-400">
+                    <p className="mt-0.5 truncate text-[11px] text-slate-400 sm:text-xs">
                       {displayAnime.title.romaji} • {displayAnime.title.native}
                     </p>
                   )}
 
-                  <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
+                  <div className="mt-3 hidden flex-wrap items-center gap-2.5 sm:flex sm:mt-3.5">
                     {displayAnime.trailerSite === 'youtube' &&
                       displayAnime.trailerId && (
                         <button
@@ -445,10 +470,57 @@ export function AnimeDetailModal({
                 </div>
               </div>
 
-              {/* Structured 2-Column Editorial Detail Layout */}
-              <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+              {/* Mobile Action Bar right below Poster + Title row */}
+              <div className="mt-3.5 flex flex-wrap items-center gap-2 sm:hidden">
+                {displayAnime.trailerSite === 'youtube' &&
+                  displayAnime.trailerId && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTrailerAnimeId((prev) =>
+                          prev === displayAnime.id ? null : displayAnime.id,
+                        )
+                      }
+                      className="inline-flex min-h-[38px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-violet-600 px-3 py-1.5 text-xs font-bold text-white shadow-lg fluid-transition"
+                    >
+                      <Play size={13} weight="fill" aria-hidden="true" />
+                      <span>{showTrailer ? 'Fragmanı Gizle' : 'Fragman'}</span>
+                    </button>
+                  )}
+
+                <button
+                  type="button"
+                  onClick={() => onToggleMyList(displayAnime)}
+                  className={`inline-flex min-h-[38px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold fluid-transition ${
+                    isInMyList
+                      ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
+                      : 'border-white/15 bg-white/[0.06] text-white'
+                  }`}
+                >
+                  {isInMyList ? (
+                    <Check size={13} weight="bold" aria-hidden="true" />
+                  ) : (
+                    <Plus size={13} weight="light" aria-hidden="true" />
+                  )}
+                  <span>{isInMyList ? 'Listemde' : 'Listeme Ekle'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenCastTab(displayAnime.id)
+                  }}
+                  className="inline-flex min-h-[38px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-violet-400/45 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-100 fluid-transition"
+                >
+                  <MicrophoneStage size={13} weight="light" aria-hidden="true" />
+                  <span>Kadro &amp; OST</span>
+                </button>
+              </div>
+
+              {/* Structured 2-Column Editorial Detail Layout (PC & Tablet side-by-side) */}
+              <div className="mt-5 grid grid-cols-1 gap-5 sm:mt-6 sm:gap-6 md:grid-cols-12">
                 {/* Left Sidebar: Quick Facts, Genres, Streaming & Vibe Tags */}
-                <aside className="flex flex-col gap-4 lg:col-span-4">
+                <aside className="flex flex-col gap-4 md:col-span-4">
                   <div className="grid grid-cols-2 gap-2">
                     <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
                       <div className="text-[10px] uppercase tracking-wider text-slate-400">
@@ -602,7 +674,7 @@ export function AnimeDetailModal({
                 </aside>
 
                 {/* Right Main Stage: Seasons, Trailer, Turkish Synopsis, Recs & Comments */}
-                <div className="flex flex-col gap-5 lg:col-span-8">
+                <div className="flex flex-col gap-5 md:col-span-8">
                   {/* Seasons & Separate Follow-ups */}
                   {activeSeasons.length > 0 && (
                     <div className="rounded-xl border border-white/12 bg-white/[0.03] p-4">
@@ -728,7 +800,7 @@ export function AnimeDetailModal({
                       {buildTurkishSummary(displayAnime)}
                     </p>
 
-                    {!turkishBody ? (
+                    {turkishParagraphs.length === 0 ? (
                       <div className="mt-3 space-y-2">
                         <div className="h-3.5 w-full animate-pulse rounded bg-white/10" />
                         <div className="h-3.5 w-5/6 animate-pulse rounded bg-white/10" />
@@ -737,10 +809,11 @@ export function AnimeDetailModal({
                         </p>
                       </div>
                     ) : (
-                      <div
-                        ref={synopsisRef}
-                        className="mt-3 text-[13.5px] leading-relaxed text-slate-300 [&_p]:mb-2.5 last:[&_p]:mb-0"
-                      />
+                      <div className="mt-3 text-[13.5px] leading-relaxed text-slate-300 [&_p]:mb-2.5 last:[&_p]:mb-0">
+                        {turkishParagraphs.map((paragraph, idx) => (
+                          <p key={idx}>{paragraph}</p>
+                        ))}
+                      </div>
                     )}
                   </div>
 

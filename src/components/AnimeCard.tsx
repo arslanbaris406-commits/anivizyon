@@ -16,6 +16,7 @@ interface AnimeCardProps {
   safeMode: boolean
   isInMyList: boolean
   onOpenDetail: (anime: AnimeItem) => void
+  onPrefetchDetail?: (anime: AnimeItem) => void
   onToggleMyList: (anime: AnimeItem) => void
 }
 
@@ -25,6 +26,7 @@ export const AnimeCard = memo(function AnimeCard({
   safeMode,
   isInMyList,
   onOpenDetail,
+  onPrefetchDetail,
   onToggleMyList,
 }: AnimeCardProps) {
   const [revealed, setRevealed] = useState(false)
@@ -39,8 +41,12 @@ export const AnimeCard = memo(function AnimeCard({
       : getPosterPlaceholderSvg(title)
 
   return (
-    <article className="anime-card bezel-outer stagger-item scroll-card-item group flex h-full cursor-pointer flex-col fluid-transition hover:-translate-y-1.5">
-      <div className="bezel-inner flex h-full flex-col overflow-hidden p-2.5">
+    <article
+      onPointerEnter={() => onPrefetchDetail?.(anime)}
+      onPointerDown={() => onPrefetchDetail?.(anime)}
+      className="anime-card bezel-outer stagger-item scroll-card-item group flex h-full cursor-pointer flex-col fluid-transition hover:-translate-y-1.5"
+    >
+      <div className="bezel-inner flex h-full flex-col overflow-hidden p-2 sm:p-2.5">
         <div className="relative overflow-hidden rounded-[calc(1.25rem-0.45rem)] bg-slate-900">
           <img
             src={imageSrc}
@@ -73,14 +79,14 @@ export const AnimeCard = memo(function AnimeCard({
           )}
 
           {anime.nextAiringEpisode && countdown && (
-            <div className="pointer-events-none absolute bottom-2 left-2 right-2 inline-flex items-center justify-between gap-1.5 rounded-full border border-rose-400/25 bg-black/82 px-2.5 py-1 text-[10px] font-medium text-rose-100">
-              <span className="inline-flex items-center gap-1.5 truncate whitespace-nowrap">
+            <div className="pointer-events-none absolute bottom-1.5 left-1.5 right-1.5 inline-flex items-center justify-between gap-1 rounded-full border border-rose-400/25 bg-black/82 px-2 py-0.5 text-[9.5px] font-medium text-rose-100 sm:bottom-2 sm:left-2 sm:right-2 sm:gap-1.5 sm:px-2.5 sm:py-1 sm:text-[10px]">
+              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap sm:gap-1.5">
                 <span className="live-dot h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400" />
                 {anime.nextAiringEpisode.episode}. Böl
               </span>
-              <span className="inline-flex shrink-0 items-center gap-1 text-rose-300 whitespace-nowrap">
-                <Clock size={11} weight="light" aria-hidden="true" />
-                {countdown}
+              <span className="inline-flex min-w-0 items-center gap-0.5 truncate text-rose-300 whitespace-nowrap sm:gap-1">
+                <Clock size={10} weight="light" className="shrink-0" aria-hidden="true" />
+                <span className="truncate">{countdown}</span>
               </span>
             </div>
           )}

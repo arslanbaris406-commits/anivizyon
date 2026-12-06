@@ -15,6 +15,7 @@ interface SearchExplorerProps {
   safeMode: boolean
   myListIds: Set<number>
   onOpenDetail: (anime: AnimeItem) => void
+  onPrefetchDetail?: (anime: AnimeItem) => void
   onToggleMyList: (anime: AnimeItem) => void
 }
 
@@ -35,6 +36,7 @@ export const SearchExplorer = memo(function SearchExplorer({
   safeMode,
   myListIds,
   onOpenDetail,
+  onPrefetchDetail,
   onToggleMyList,
 }: SearchExplorerProps) {
   const [query, setQuery] = useState('')
@@ -124,7 +126,7 @@ export const SearchExplorer = memo(function SearchExplorer({
   return (
     <section
       id="kesfet"
-      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-6 px-4 py-12 md:py-14"
+      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-6 px-4 py-9 sm:py-12 md:py-14"
     >
       <RevealOnScroll>
         <div className="mb-5">
@@ -194,7 +196,7 @@ export const SearchExplorer = memo(function SearchExplorer({
           </div>
         </form>
 
-        <div className="mb-6 flex flex-wrap gap-1.5">
+        <div className="no-scrollbar mb-5 flex flex-nowrap gap-1.5 overflow-x-auto pb-1 sm:mb-6 sm:flex-wrap sm:overflow-visible sm:pb-0">
           {EXPLORER_GENRES.map((genre) => {
             const active = selectedGenre === genre
             return (
@@ -217,7 +219,7 @@ export const SearchExplorer = memo(function SearchExplorer({
       </RevealOnScroll>
 
       {isWaitingForRemote && results.length === 0 ? (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
           {Array.from({ length: 5 }).map((_, idx) => (
             <div
               key={idx}
@@ -235,7 +237,7 @@ export const SearchExplorer = memo(function SearchExplorer({
           </p>
         </div>
       ) : (
-        <div className="stagger-grid grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="stagger-grid grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
           {results.slice(0, 15).map((anime) => (
             <AnimeCard
               key={anime.id}
@@ -243,6 +245,7 @@ export const SearchExplorer = memo(function SearchExplorer({
               safeMode={safeMode}
               isInMyList={myListIds.has(anime.id)}
               onOpenDetail={onOpenDetail}
+              onPrefetchDetail={onPrefetchDetail}
               onToggleMyList={onToggleMyList}
             />
           ))}

@@ -124,11 +124,14 @@ export const Navbar = memo(function Navbar({
     return () => observer.disconnect()
   }, [])
 
+  const closeTimerRef = useRef<number>(0)
+
   const openDrawer = useCallback(async () => {
     const drawer = drawerRef.current
     const scroller = scrollerRef.current
     if (!drawer || !scroller || drawer.open) return
 
+    window.clearTimeout(closeTimerRef.current)
     drawer.showModal()
 
     if (
@@ -149,6 +152,14 @@ export const Navbar = memo(function Navbar({
     const scroller = scrollerRef.current
     if (!drawer || !scroller || !drawer.open) return
     scroller.scrollTo({ left: scroller.offsetWidth, behavior: 'auto' })
+    // Failsafe: never allow an invisible open <dialog> to remain trapping touch scroll on mobile
+    window.clearTimeout(closeTimerRef.current)
+    closeTimerRef.current = window.setTimeout(() => {
+      if (drawer.open) {
+        drawer.close()
+        setDrawerOpen(false)
+      }
+    }, 360)
   }, [])
 
   // IntersectionObserver + fallback backdrop sync + light-dismiss/Escape per navigation-drawer guide
@@ -191,6 +202,7 @@ export const Navbar = memo(function Navbar({
     }
 
     const onDialogClose = () => {
+      window.clearTimeout(closeTimerRef.current)
       setDrawerOpen(false)
     }
 
@@ -211,6 +223,7 @@ export const Navbar = memo(function Navbar({
     }
 
     return () => {
+      window.clearTimeout(closeTimerRef.current)
       observer.disconnect()
       drawer.removeEventListener('click', onDialogClick)
       drawer.removeEventListener('cancel', onDialogCancel)
@@ -235,7 +248,7 @@ export const Navbar = memo(function Navbar({
   return (
     <>
       <header className="site-header">
-        <div className="header-inner mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-2 px-4 py-2.5">
+        <div className="header-inner mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-1.5 px-3 py-2.5 sm:gap-2 sm:px-4">
           {/* LEFT: Sleek Slide-Out Drawer Menu Button */}
           <div className="flex items-center justify-self-start gap-2">
             <button

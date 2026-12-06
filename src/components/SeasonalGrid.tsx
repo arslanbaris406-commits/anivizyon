@@ -10,6 +10,7 @@ interface SeasonalGridProps {
   safeMode: boolean
   myListIds: Set<number>
   onOpenDetail: (anime: AnimeItem) => void
+  onPrefetchDetail?: (anime: AnimeItem) => void
   onToggleMyList: (anime: AnimeItem) => void
 }
 
@@ -29,6 +30,7 @@ export const SeasonalGrid = memo(function SeasonalGrid({
   safeMode,
   myListIds,
   onOpenDetail,
+  onPrefetchDetail,
   onToggleMyList,
 }: SeasonalGridProps) {
   const [filterMode, setFilterMode] = useState<FilterMode>('all')
@@ -61,7 +63,7 @@ export const SeasonalGrid = memo(function SeasonalGrid({
   return (
     <section
       id="yayinda"
-      className="relative z-10 mx-auto max-w-6xl scroll-mt-6 px-4 py-12 md:py-14"
+      className="relative z-10 mx-auto max-w-6xl scroll-mt-6 px-4 py-9 sm:py-12 md:py-14"
     >
       <RevealOnScroll>
         <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
@@ -104,7 +106,7 @@ export const SeasonalGrid = memo(function SeasonalGrid({
           </div>
         </div>
 
-        <div className="mb-6 flex flex-wrap gap-2">
+        <div className="no-scrollbar mb-5 flex flex-nowrap gap-2 overflow-x-auto pb-1 sm:mb-6 sm:flex-wrap sm:overflow-visible sm:pb-0">
           {FILTER_OPTIONS.map((opt) => {
             const active = filterMode === opt.id
             return (
@@ -127,7 +129,7 @@ export const SeasonalGrid = memo(function SeasonalGrid({
       </RevealOnScroll>
 
       {loading && items.length === 0 ? (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
           {Array.from({ length: 10 }).map((_, idx) => (
             <div
               key={idx}
@@ -137,7 +139,7 @@ export const SeasonalGrid = memo(function SeasonalGrid({
         </div>
       ) : (
         <>
-          <div className="stagger-grid grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="stagger-grid grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4 lg:grid-cols-5">
             {visibleItems.map((anime) => (
               <AnimeCard
                 key={anime.id}
@@ -145,6 +147,7 @@ export const SeasonalGrid = memo(function SeasonalGrid({
                 safeMode={safeMode}
                 isInMyList={myListIds.has(anime.id)}
                 onOpenDetail={onOpenDetail}
+                onPrefetchDetail={onPrefetchDetail}
                 onToggleMyList={onToggleMyList}
               />
             ))}
