@@ -1,8 +1,11 @@
 import {
   Archive,
   ArrowsLeftRight,
+  ArrowUpRight,
   Buildings,
   Check,
+  Compass,
+  DownloadSimple,
   MagnifyingGlass,
   Play,
   Plus,
@@ -19,6 +22,7 @@ import {
   useState,
   type FormEvent,
 } from 'react'
+import type { SiteThemeId } from '../data/themes'
 import {
   getDisplayTitle,
   getPosterPlaceholderSvg,
@@ -26,6 +30,7 @@ import {
   translateGenre,
   translateStatus,
 } from '../data/turkishTaxonomy'
+import { WATCH_ORDER_GUIDES } from '../data/watchOrderGuides'
 import {
   computeSeriesOverallStats,
   extractInstantFranchiseFromItem,
@@ -47,12 +52,15 @@ import { isImeComposing } from '../utils/webPlatform'
 import { AnimeCard } from './AnimeCard'
 
 interface ExploreToolsPanelProps {
+  siteTheme: SiteThemeId
   initialSubMode: ExploreSubMode
   initialStudioName: string | null
   safeMode: boolean
   myListIds: Set<number>
   onOpenDetail: (anime: AnimeItem) => void
+  onSelectAnimeById: (id: number) => void
   onToggleMyList: (anime: AnimeItem) => void
+  onNotify: (msg: string) => void
 }
 
 const COMPARE_PRESETS: Array<{
@@ -297,14 +305,19 @@ function ComparePickerInput({
 }
 
 export const ExploreToolsPanel = memo(function ExploreToolsPanel({
+  siteTheme,
   initialSubMode,
   initialStudioName,
   safeMode,
   myListIds,
   onOpenDetail,
+  onSelectAnimeById,
   onToggleMyList,
+  onNotify,
 }: ExploreToolsPanelProps) {
   const [subMode, setSubMode] = useState<ExploreSubMode>(initialSubMode)
+  const [selectedGuideId, setSelectedGuideId] = useState<string>(WATCH_ORDER_GUIDES[0].id)
+  const [exportingComparePng, setExportingComparePng] = useState(false)
   const lastExternalStudioRef = useRef<string | null>(initialStudioName)
   const lastExternalSubModeRef = useRef<ExploreSubMode>(initialSubMode)
 
@@ -418,6 +431,13 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
     setRightStats(leftStats)
   }
 
+  const activeWatchGuide = useMemo(
+    () =>
+      WATCH_ORDER_GUIDES.find((g) => g.id === selectedGuideId) ??
+      WATCH_ORDER_GUIDES[0],
+    [selectedGuideId],
+  )
+
   const jumpToStudio = useCallback((studioName: string) => {
     setSubMode('studio')
     setStudioQueryInput(studioName)
@@ -527,6 +547,28 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
     }
   }, [leftAnime, rightAnime, leftStats, rightStats])
 
+  const handleExportComparePng = async () => {
+    if (!leftAnime || !rightAnime || !compareMetrics || exportingComparePng) return
+    setExportingComparePng(true)
+    try {
+      const { exportCompareCardPng } = await import('../utils/exportTop10Poster')
+      const ok = await exportCompareCardPng(
+        leftAnime,
+        rightAnime,
+        compareMetrics.left,
+        compareMetrics.right,
+        siteTheme,
+      )
+      onNotify(
+        ok
+          ? 'Kıyaslama görseli (PNG) indirildi!'
+          : 'Görsel oluşturulamadı, tekrar dene.',
+      )
+    } finally {
+      setExportingComparePng(false)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-5">
       {/* Sub-mode Segmented Switcher */}
@@ -544,6 +586,20 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
           >
             <Scales size={15} weight="light" aria-hidden="true" />
             <span>Yan Yana Kıyasla</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={subMode === 'watchorder'}
+            onClick={() => setSubMode('watchorder')}
+            className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold fluid-transition ${
+              subMode === 'watchorder'
+                ? 'border-emerald-400/70 bg-emerald-500/20 text-white shadow-sm'
+                : 'border-transparent text-slate-300 hover:bg-white/[0.06] hover:text-white'
+            }`}
+          >
+            <Compass size={15} weight="light" aria-hidden="true" />
+            <span>İzleme Sırası</span>
           </button>
 
           <button
@@ -577,6 +633,7 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
 
         <span className="hidden px-2 text-[11px] text-slate-400 sm:inline">
           {subMode === 'compare' && 'İki animeyi puan, süre, sezon ve tür bazında kıyasla'}
+          {subMode === 'watchorder' && 'Karmaşık seriler için spoilersız adım adım Türkçe izleme rotaları'}
           {subMode === 'studio' && 'Ünlü anime stüdyolarının en yüksek puanlı yapımları'}
           {subMode === 'archive' && '1995–2026 yılları ve sezonlara göre nostaljik arşiv'}
         </span>
@@ -928,19 +985,33 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
                           )}
                         </div>
 
-                        {compareMetrics.sharedGenres.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[11px] text-slate-400">Ortak Türler:</span>
-                            {compareMetrics.sharedGenres.map((g) => (
-                              <span
-                                key={g}
-                                className="rounded-md border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-200"
-                              >
-                                {translateGenre(g)}
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {compareMetrics.sharedGenres.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[11px] text-slate-400">Ortak Türler:</span>
+                              {compareMetrics.sharedGenres.map((g) => (
+                                <span
+                                  key={g}
+                                  className="rounded-md border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-200"
+                                >
+                                  {translateGenre(g)}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={exportingComparePng}
+                            onClick={() => void handleExportComparePng()}
+                            className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-3 text-[11px] font-semibold text-white fluid-transition hover:border-rose-400/50 hover:bg-rose-500/18 disabled:opacity-50"
+                          >
+                            <DownloadSimple size={13} weight="bold" aria-hidden="true" />
+                            <span>
+                              {exportingComparePng ? 'Hazırlanıyor...' : 'Kıyaslama PNG İndir'}
+                            </span>
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )
@@ -952,7 +1023,108 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
       )}
 
       {/* ════════════════════════════════════════════════════════════════════════
-          SUB-MODE 2: STÜDYO KEŞFİ
+          SUB-MODE 2: İZLEME SIRASI REHBERİ (CLEAN SIDEBAR + NUMBERED TIMELINE)
+      ════════════════════════════════════════════════════════════════════════ */}
+      {subMode === 'watchorder' && (
+        <div className="grid gap-5 lg:grid-cols-[260px_1fr] lg:items-start">
+          {/* Left Franchise Picker Sidebar */}
+          <aside className="rounded-2xl border border-white/10 bg-[#0d111f]/95 p-3 lg:sticky lg:top-24">
+            <p className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Seri Seç ({WATCH_ORDER_GUIDES.length})
+            </p>
+            <div className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+              {WATCH_ORDER_GUIDES.map((guide) => {
+                const active = guide.id === activeWatchGuide.id
+                return (
+                  <button
+                    key={guide.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedGuideId(guide.id)}
+                    className={`shrink-0 cursor-pointer rounded-xl border px-3 py-2.5 text-left fluid-transition lg:w-full ${
+                      active
+                        ? 'border-emerald-400/55 bg-emerald-500/14 text-white'
+                        : 'border-transparent bg-white/[0.02] text-slate-300 hover:border-white/10 hover:bg-white/[0.05] hover:text-white'
+                    }`}
+                  >
+                    <p className="text-xs font-bold leading-snug">{guide.franchise}</p>
+                    <p className="mt-0.5 text-[11px] text-slate-400">{guide.subtitle}</p>
+                  </button>
+                )
+              })}
+            </div>
+          </aside>
+
+          {/* Right Clean Timeline */}
+          <div className="rounded-2xl border border-white/10 bg-[#0d111f]/95 p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                  {activeWatchGuide.subtitle}
+                </p>
+                <h3 className="mt-1 font-display text-xl font-extrabold text-white sm:text-2xl">
+                  {activeWatchGuide.franchise} İzleme Sırası
+                </h3>
+                <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+                  {activeWatchGuide.summary}
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-[11px] font-semibold text-slate-300">
+                {activeWatchGuide.totalStepsLabel}
+              </span>
+            </div>
+
+            <ol className="mt-5 flex flex-col gap-2.5">
+              {activeWatchGuide.steps.map((step) => (
+                <li key={`${activeWatchGuide.id}-${step.order}`}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectAnimeById(step.anilistId)}
+                    className="group flex w-full cursor-pointer items-start gap-3.5 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 text-left fluid-transition hover:border-emerald-400/45 hover:bg-white/[0.055]"
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/12 bg-[#090c18] font-display text-xs font-extrabold text-emerald-300">
+                      {String(step.order).padStart(2, '0')}
+                    </span>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="font-display text-sm font-bold text-white group-hover:text-emerald-200 fluid-transition sm:text-[15px]">
+                          {step.title}
+                        </h4>
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                            step.essential
+                              ? 'bg-emerald-500/15 text-emerald-200'
+                              : 'bg-white/[0.07] text-slate-400'
+                          }`}
+                        >
+                          {step.essential ? 'Zorunlu' : 'Opsiyonel'}
+                        </span>
+                      </div>
+
+                      <p className="mt-0.5 text-[11px] font-medium text-slate-400">
+                        {step.format} • {step.year}
+                      </p>
+
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                        {step.note}
+                      </p>
+                    </div>
+
+                    <span className="mt-1 inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-400 group-hover:text-white fluid-transition">
+                      <span className="hidden sm:inline">Detay</span>
+                      <ArrowUpRight size={13} weight="bold" aria-hidden="true" />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      )}
+
+      {/* ════════════════════════════════════════════════════════════════════════
+          SUB-MODE 3: STÜDYO KEŞFİ
       ════════════════════════════════════════════════════════════════════════ */}
       {subMode === 'studio' && (
         <div className="flex flex-col gap-5">

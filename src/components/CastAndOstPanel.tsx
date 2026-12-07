@@ -818,12 +818,15 @@ export const CastAndOstPanel = memo(function CastAndOstPanel({
                     {tracks.map((rawTrack, idx) => {
                       const parsed = parseThemeTrack(rawTrack)
                       const ytQuery = encodeURIComponent(
-                        `${castData.title} ${parsed.title} ${parsed.artist ?? ''} ${musicTab === 'op' ? 'opening' : 'ending'}`,
+                        `${castData.title} ${parsed.title} ${parsed.artist ?? ''} ${musicTab === 'op' ? 'opening' : 'ending'}`.trim(),
+                      )
+                      const spotifyQuery = encodeURIComponent(
+                        `${parsed.title} ${parsed.artist ?? castData.title}`.trim(),
                       )
                       return (
                         <li
                           key={`${musicTab}-${idx}-${rawTrack}`}
-                          className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 fluid-transition hover:border-sky-400/40 hover:bg-white/[0.06]"
+                          className="flex flex-wrap items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 fluid-transition hover:border-sky-400/40 hover:bg-white/[0.06] sm:flex-nowrap sm:gap-3"
                         >
                           <span
                             className={`flex h-8 w-11 shrink-0 items-center justify-center rounded-lg font-mono text-[11px] font-extrabold ${
@@ -844,16 +847,30 @@ export const CastAndOstPanel = memo(function CastAndOstPanel({
                               </p>
                             )}
                           </div>
-                          <a
-                            href={`https://www.youtube.com/results?search_query=${ytQuery}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="YouTube'da Dinle"
-                            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 text-[11px] font-semibold text-slate-200 fluid-transition hover:border-rose-400/55 hover:bg-rose-500/20 hover:text-white"
-                          >
-                            <span>Dinle</span>
-                            <ArrowSquareOut size={12} weight="light" aria-hidden="true" />
-                          </a>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <a
+                              href={`https://www.youtube.com/results?search_query=${ytQuery}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`${parsed.title} şarkısını YouTube'da dinle`}
+                              title="YouTube'da Dinle"
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 text-[11px] font-semibold text-slate-200 fluid-transition hover:border-rose-400/55 hover:bg-rose-500/20 hover:text-white"
+                            >
+                              <span>YouTube</span>
+                              <ArrowSquareOut size={11} weight="light" aria-hidden="true" />
+                            </a>
+                            <a
+                              href={`https://open.spotify.com/search/${spotifyQuery}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              aria-label={`${parsed.title} şarkısını Spotify'da dinle`}
+                              title="Spotify'da Dinle"
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/12 bg-white/[0.05] px-2.5 text-[11px] font-semibold text-slate-200 fluid-transition hover:border-emerald-400/55 hover:bg-emerald-500/18 hover:text-emerald-100"
+                            >
+                              <span>Spotify</span>
+                              <ArrowSquareOut size={11} weight="light" aria-hidden="true" />
+                            </a>
+                          </div>
                         </li>
                       )
                     })}

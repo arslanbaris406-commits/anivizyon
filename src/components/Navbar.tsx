@@ -96,14 +96,14 @@ const HUB_NAV_ITEMS: Array<{
   },
   {
     id: 'explore',
-    label: 'Kıyasla & Arşiv',
-    sub: 'Karşılaştır, stüdyo & yıllar',
+    label: 'Kıyasla & Rehber',
+    sub: 'Karşılaştır, izleme sırası & arşiv',
     icon: Scales,
   },
   {
     id: 'mylist',
     label: 'Listem & Takip',
-    sub: 'İzleme ilerlemesi & Top 10 PNG',
+    sub: 'Top 10, 3×3 Kolaj & Story PNG',
     icon: ListChecks,
   },
 ]

@@ -491,15 +491,26 @@ export const CommunityHub = memo(function CommunityHub({
     document.addEventListener('pointercancel', onEarlyEnd, { passive: true })
   }
 
-  const handleDownloadPng = async () => {
+  const handleDownloadPng = async (format: 'top10' | 'collage3x3' | 'story' = 'top10') => {
     if (top10List.length === 0 || exportingPng) return
     setExportingPng(true)
     try {
-      const { exportTop10RankingPng } = await import('../utils/exportTop10Poster')
-      const ok = await exportTop10RankingPng(top10List, listTitle, siteTheme)
+      const posterMod = await import('../utils/exportTop10Poster')
+      const ok =
+        format === 'collage3x3'
+          ? await posterMod.export3x3CollagePng(top10List, listTitle, siteTheme)
+          : format === 'story'
+            ? await posterMod.exportStoryTop10Png(top10List, listTitle, siteTheme)
+            : await posterMod.exportTop10RankingPng(top10List, listTitle, siteTheme)
       if (ok) {
-        setStatusMessage(`Top ${top10List.length} PNG afişin indirildi!`)
-        onNotify(`Top ${top10List.length} PNG afişin indirildi!`)
+        const msg =
+          format === 'collage3x3'
+            ? '3×3 Kolaj PNG görselin indirildi!'
+            : format === 'story'
+              ? '9:16 Story PNG görselin indirildi!'
+              : `Top ${top10List.length} PNG afişin indirildi!`
+        setStatusMessage(msg)
+        onNotify(msg)
       } else {
         onNotify('PNG oluşturulamadı, tekrar dene.')
       }
@@ -884,27 +895,47 @@ export const CommunityHub = memo(function CommunityHub({
                 </h3>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={top10List.length === 0 || exportingPng}
-                  onClick={() => void handleDownloadPng()}
-                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-rose-500 to-violet-600 px-4 py-2 text-xs font-bold text-white shadow-[0_8px_22px_rgba(244,63,94,0.34)] fluid-transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+                  onClick={() => void handleDownloadPng('top10')}
+                  className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-r from-rose-500 to-violet-600 px-3.5 py-2 text-xs font-bold text-white shadow-[0_8px_22px_rgba(244,63,94,0.34)] fluid-transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  <DownloadSimple size={15} weight="bold" aria-hidden="true" />
-                  <span>{exportingPng ? 'Hazırlanıyor...' : 'PNG Olarak Kaydet'}</span>
+                  <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                  <span>{exportingPng ? 'Hazırlanıyor...' : 'Top 10 PNG'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={top10List.length === 0 || exportingPng}
+                  onClick={() => void handleDownloadPng('collage3x3')}
+                  title="İlk 9 animeyi 3×3 kare kolaj olarak indir"
+                  className="inline-flex min-h-[38px] cursor-pointer items-center rounded-full border border-white/15 bg-white/[0.05] px-3 py-2 text-xs font-semibold text-slate-200 fluid-transition hover:bg-white/12 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  3×3 Kolaj
+                </button>
+
+                <button
+                  type="button"
+                  disabled={top10List.length === 0 || exportingPng}
+                  onClick={() => void handleDownloadPng('story')}
+                  title="Instagram / WhatsApp için 9:16 dikey Story indir"
+                  className="inline-flex min-h-[38px] cursor-pointer items-center rounded-full border border-white/15 bg-white/[0.05] px-3 py-2 text-xs font-semibold text-slate-200 fluid-transition hover:bg-white/12 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  9:16 Story
                 </button>
 
                 <button
                   type="button"
                   disabled={top10List.length === 0}
                   onClick={handleCopyList}
-                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white fluid-transition hover:bg-white/12 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.06] px-3 py-2 text-xs font-semibold text-white fluid-transition hover:bg-white/12 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {copied ? (
-                    <Check size={15} weight="bold" aria-hidden="true" />
+                    <Check size={14} weight="bold" aria-hidden="true" />
                   ) : (
-                    <Copy size={15} weight="light" aria-hidden="true" />
+                    <Copy size={14} weight="light" aria-hidden="true" />
                   )}
                   <span>{copied ? 'Kopyalandı!' : 'Kopyala'}</span>
                 </button>

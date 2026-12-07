@@ -147,7 +147,7 @@ export type AppView = 'home' | 'hub'
 
 export type HubTabId = 'schedule' | 'picker' | 'cast' | 'explore' | 'mylist'
 
-export type ExploreSubMode = 'compare' | 'studio' | 'archive'
+export type ExploreSubMode = 'compare' | 'watchorder' | 'studio' | 'archive'
 
 export type AnimeSeasonId = 'ALL' | 'WINTER' | 'SPRING' | 'SUMMER' | 'FALL'
 

@@ -93,9 +93,9 @@ const HUB_TABS: Array<{
   },
   {
     id: 'explore',
-    label: 'Kıyasla, Stüdyo & Arşiv',
+    label: 'Kıyasla, Rehber & Arşiv',
     shortLabel: 'Kıyasla & Arşiv',
-    subtitle: '2 animeyi yan yana kıyasla, stüdyoları ve sezon arşivini keşfet',
+    subtitle: '2 animeyi kıyasla, izleme sırası rehberlerini, stüdyoları ve sezon arşivini keşfet',
   },
   {
     id: 'mylist',
@@ -504,14 +504,25 @@ export const DiscoveryHub = memo(function DiscoveryHub({
     document.addEventListener('pointercancel', onEarlyEnd, { passive: true })
   }
 
-  const handleExportPng = async () => {
+  const handleExportPng = async (format: 'top10' | 'collage3x3' | 'story' = 'top10') => {
     if (myList.length === 0 || exportingPng) return
     setExportingPng(true)
     try {
-      const { exportTop10RankingPng } = await import('../utils/exportTop10Poster')
-      const ok = await exportTop10RankingPng(myList, undefined, siteTheme)
+      const posterMod = await import('../utils/exportTop10Poster')
+      const ok =
+        format === 'collage3x3'
+          ? await posterMod.export3x3CollagePng(myList, undefined, siteTheme)
+          : format === 'story'
+            ? await posterMod.exportStoryTop10Png(myList, undefined, siteTheme)
+            : await posterMod.exportTop10RankingPng(myList, undefined, siteTheme)
       if (ok) {
-        onNotify(`Top ${Math.min(10, myList.length)} PNG afişin indirildi!`)
+        const label =
+          format === 'collage3x3'
+            ? '3×3 Kolaj PNG görselin'
+            : format === 'story'
+              ? '9:16 Story PNG görselin'
+              : `Top ${Math.min(10, myList.length)} PNG afişin`
+        onNotify(`${label} indirildi!`)
       } else {
         onNotify('PNG oluşturulamadı, tekrar dene.')
       }
@@ -691,12 +702,15 @@ export const DiscoveryHub = memo(function DiscoveryHub({
       >
         {activeTab === 'explore' && (
           <ExploreToolsPanel
+            siteTheme={siteTheme}
             initialSubMode={exploreInitialSubMode}
             initialStudioName={exploreInitialStudio}
             safeMode={safeMode}
             myListIds={myListIds}
             onOpenDetail={onOpenDetail}
+            onSelectAnimeById={onSelectAnimeById}
             onToggleMyList={onToggleMyList}
+            onNotify={onNotify}
           />
         )}
       </div>
@@ -774,17 +788,35 @@ export const DiscoveryHub = memo(function DiscoveryHub({
                   </span>
                 )}
                 {myList.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={exportingPng}
-                    onClick={() => void handleExportPng()}
-                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-violet-600 px-3.5 text-xs font-bold text-white shadow-[0_6px_20px_rgba(244,63,94,0.3)] fluid-transition hover:brightness-110 disabled:opacity-60"
-                  >
-                    <DownloadSimple size={14} weight="bold" aria-hidden="true" />
-                    <span>
-                      {exportingPng ? 'PNG Hazırlanıyor...' : 'Top 10 PNG İndir'}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={exportingPng}
+                      onClick={() => void handleExportPng('top10')}
+                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-violet-600 px-3 text-xs font-bold text-white shadow-[0_6px_20px_rgba(244,63,94,0.3)] fluid-transition hover:brightness-110 disabled:opacity-60"
+                    >
+                      <DownloadSimple size={14} weight="bold" aria-hidden="true" />
+                      <span>{exportingPng ? 'Hazırlanıyor...' : 'Top 10 PNG'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportingPng}
+                      onClick={() => void handleExportPng('collage3x3')}
+                      title="İlk 9 animeyi 3×3 kare kolaj olarak indir"
+                      className="inline-flex h-8 cursor-pointer items-center rounded-xl border border-white/15 bg-white/[0.05] px-2.5 text-xs font-semibold text-slate-200 fluid-transition hover:border-white/30 hover:bg-white/10 hover:text-white disabled:opacity-50"
+                    >
+                      3×3 Kolaj
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportingPng}
+                      onClick={() => void handleExportPng('story')}
+                      title="Instagram ve WhatsApp için 9:16 dikey Story indir"
+                      className="inline-flex h-8 cursor-pointer items-center rounded-xl border border-white/15 bg-white/[0.05] px-2.5 text-xs font-semibold text-slate-200 fluid-transition hover:border-white/30 hover:bg-white/10 hover:text-white disabled:opacity-50"
+                    >
+                      9:16 Story
+                    </button>
+                  </div>
                 )}
               </div>
             </div>
