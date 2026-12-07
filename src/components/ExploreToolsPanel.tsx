@@ -784,7 +784,10 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
                       rightNum: rightScore,
                     },
                     {
-                      label: leftMal?.members || rightMal?.members ? 'İzleyici (MAL)' : 'İzleyici (AniList)',
+                      label:
+                        leftMal?.members || rightMal?.members
+                          ? 'MAL Liste Üyesi'
+                          : 'AniList Liste Üyesi',
                       leftVal: leftViewers > 0 ? leftViewers.toLocaleString('tr-TR') : '—',
                       rightVal: rightViewers > 0 ? rightViewers.toLocaleString('tr-TR') : '—',
                       leftSub:
@@ -895,6 +898,11 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
                           )
                         })}
                       </div>
+
+                      {/* Transparent Metric Source Note */}
+                      <p className="mt-3 text-[11px] text-slate-500">
+                        Üye ve favori sayıları yalnızca MyAnimeList ve AniList kayıtlı kullanıcı listelerini yansıtır; küresel TV/platform izlenme toplamı resmi olarak yayınlanmadığı için ayrıdır.
+                      </p>
 
                       {/* Calm Studio & Shared Genres Footer */}
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-4 text-xs">

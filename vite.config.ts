@@ -18,6 +18,7 @@ import {
 import { readJsonBody, sendJson } from './api/_lib/http.ts'
 import { fetchThemesServerSide } from './api/_lib/malThemes.ts'
 import { fetchMalStatsServerSide } from './api/_lib/malStats.ts'
+import { translateEnToTrServer } from './api/translate.ts'
 import statsHandler from './api/stats.ts'
 import {
   ALLOWED_IMAGE_HOSTS,
@@ -160,6 +161,28 @@ function createCommunityMiddleware() {
         security: 'hmac-cookie+csrf+ratelimit',
       })
       return
+    }
+
+    if (req.method === 'POST' && cleanPath === '/api/translate') {
+      const rl = await checkRateLimit(`tr:${getClientIp(req)}`, 60, 60)
+      if (!rl.allowed) {
+        sendJson(res, 429, { translated: null })
+        return
+      }
+      try {
+        const body = await readJsonBody(req)
+        const rawText = typeof body.text === 'string' ? body.text : ''
+        if (!rawText.trim()) {
+          sendJson(res, 400, { translated: null })
+          return
+        }
+        const translated = await translateEnToTrServer(rawText)
+        sendJson(res, 200, { translated })
+        return
+      } catch {
+        sendJson(res, 200, { translated: null })
+        return
+      }
     }
 
     if (req.method === 'GET' && cleanPath === '/api/anime-stats') {

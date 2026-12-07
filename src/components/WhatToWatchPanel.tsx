@@ -42,6 +42,7 @@ interface WhatToWatchPanelProps {
   myList: AnimeItem[]
   myListIds: Set<number>
   onOpenDetail: (anime: AnimeItem) => void
+  onPrefetchDetail?: (anime: AnimeItem) => void
   onToggleMyList: (anime: AnimeItem) => void
 }
 
@@ -80,6 +81,7 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
   myList,
   myListIds,
   onOpenDetail,
+  onPrefetchDetail,
   onToggleMyList,
 }: WhatToWatchPanelProps) {
   const [subMode, setSubMode] = useState<PickerSubMode>('mood')
@@ -155,7 +157,6 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
     const nextStart = nextPage * PAGE_SIZE
     const nextEnd = nextStart + PAGE_SIZE
 
-    // If next full page is already loaded, advance immediately with zero flash
     if (nextEnd <= currentPool.length) {
       setPageIndex(nextPage)
       if (hasMorePool && currentPool.length - nextEnd <= PAGE_SIZE * 2) {
@@ -164,7 +165,6 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
       return
     }
 
-    // If more batches exist on AniList, fetch first before advancing so old items never flash
     if (hasMorePool) {
       setPagingNext(true)
       try {
@@ -180,7 +180,6 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
       return
     }
 
-    // Only wrap to page 0 once the full pool is exhausted
     if (nextStart < currentPool.length) {
       setPageIndex(nextPage)
     } else {
@@ -243,7 +242,7 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
     }
   }, [subMode, activeFilterKey, mood, lengthPreset, finishedOnly])
 
-  // Preload the next 4 poster images in the background so "Sonraki" renders instantly with zero image lag
+  // Preload the next 4 poster images in background so "Sonraki" renders instantly
   useEffect(() => {
     if (subMode !== 'mood' || pickerPool.length <= PAGE_SIZE) return
     const nextStart = (pageIndex + 1) * PAGE_SIZE
@@ -376,260 +375,154 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Minimal Underline Mode Switcher (No Box-in-Box Wrapper) */}
-      <div
-        role="tablist"
-        aria-label="Öneri modu"
-        className="hub-tablist flex items-center gap-6 border-b border-white/10"
-      >
-        <button
-          id="picker-tab-mood"
-          type="button"
-          role="tab"
-          aria-selected={subMode === 'mood'}
-          onClick={() => setSubMode('mood')}
-          className={`hub-tab relative cursor-pointer pb-3 text-sm font-semibold fluid-transition ${
-            subMode === 'mood' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          Moda Göre Öner
-        </button>
-
-        <button
-          id="picker-tab-similar"
-          type="button"
-          role="tab"
-          aria-selected={subMode === 'similar'}
-          onClick={() => setSubMode('similar')}
-          className={`hub-tab relative cursor-pointer pb-3 text-sm font-semibold fluid-transition ${
-            subMode === 'similar' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          Sevdiğime Benzer
-        </button>
-      </div>
-
-      {/* MODE 1: EDITORIAL MOOD DISCOVERY */}
-      {subMode === 'mood' && (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[288px_1fr] lg:items-start">
+      {/* LEFT SIDEBAR: Distinct Selection Box */}
+      <aside className="rounded-2xl border border-white/12 bg-[#0d111d]/95 p-4 shadow-[0_16px_42px_rgba(0,0,0,0.45)] sm:p-5 lg:sticky lg:top-20">
+        {/* Mode Switcher */}
         <div
-          role="tabpanel"
-          aria-labelledby="picker-tab-mood"
-          className="panel-animate flex flex-col gap-5"
+          role="tablist"
+          aria-label="Öneri modu"
+          className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-black/40 p-1"
         >
-          {/* Clean Horizontal Genre/Mood Strip */}
-          <div className="flex flex-col gap-3">
-            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
-              {MOOD_OPTIONS.map((opt) => {
-                const active = mood === opt.id
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setMood(opt.id)}
-                    className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-semibold fluid-transition active:scale-[0.97] ${
-                      active
-                        ? 'bg-white text-slate-950'
-                        : 'bg-white/[0.05] text-slate-300 hover:bg-white/[0.1] hover:text-white'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
+          <button
+            id="picker-tab-mood"
+            type="button"
+            role="tab"
+            aria-selected={subMode === 'mood'}
+            onClick={() => setSubMode('mood')}
+            className={`cursor-pointer rounded-lg py-2 text-xs font-semibold fluid-transition ${
+              subMode === 'mood'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Moda Göre
+          </button>
 
-            {/* Quiet Secondary Controls Row */}
-            <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="flex items-center gap-1">
-                  {LENGTH_PRESETS.map((p) => (
+          <button
+            id="picker-tab-similar"
+            type="button"
+            role="tab"
+            aria-selected={subMode === 'similar'}
+            onClick={() => setSubMode('similar')}
+            className={`cursor-pointer rounded-lg py-2 text-xs font-semibold fluid-transition ${
+              subMode === 'similar'
+                ? 'bg-rose-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Benzer Seri
+          </button>
+        </div>
+
+        {/* Left Sidebar Body — Mode 1: Mood Filters */}
+        {subMode === 'mood' ? (
+          <div className="mt-5 flex flex-col gap-5">
+            <div>
+              <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Tarz Seç
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {MOOD_OPTIONS.map((opt) => {
+                  const active = mood === opt.id
+                  return (
                     <button
-                      key={p.id}
+                      key={opt.id}
                       type="button"
-                      aria-pressed={lengthPreset === p.id}
-                      onClick={() => setLengthPreset(p.id)}
-                      className={`cursor-pointer rounded-md px-2 py-1 text-[11px] font-medium fluid-transition ${
-                        lengthPreset === p.id
-                          ? 'bg-white/12 text-white'
-                          : 'text-slate-400 hover:text-slate-200'
+                      aria-pressed={active}
+                      onClick={() => setMood(opt.id)}
+                      className={`cursor-pointer rounded-lg border px-2.5 py-2 text-left text-xs font-semibold fluid-transition active:scale-[0.98] ${
+                        active
+                          ? 'border-white/30 bg-white text-slate-950'
+                          : 'border-white/8 bg-white/[0.03] text-slate-300 hover:border-white/20 hover:bg-white/[0.07] hover:text-white'
                       }`}
                     >
-                      {p.label}
+                      {opt.label}
                     </button>
-                  ))}
-                </div>
-
-                <span className="h-3.5 w-px bg-white/10" aria-hidden="true" />
-
-                <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-slate-300 select-none hover:text-white">
-                  <input
-                    type="checkbox"
-                    checked={finishedOnly}
-                    onChange={(e) => setFinishedOnly(e.target.checked)}
-                    className="h-3.5 w-3.5 cursor-pointer rounded accent-rose-500"
-                  />
-                  <span>Sadece bitmiş seriler</span>
-                </label>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={pickerLoading || pickerPool.length <= PAGE_SIZE}
-                  onClick={handlePrevPage}
-                  aria-label="Önceki öneriler"
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-slate-300 fluid-transition hover:border-white/25 hover:text-white disabled:opacity-35"
-                >
-                  <CaretLeft size={14} weight="bold" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  disabled={pickerLoading || pickerPool.length <= PAGE_SIZE}
-                  onClick={handleRandomPage}
-                  aria-label="Karıştır"
-                  title="Karıştır"
-                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-slate-300 fluid-transition hover:border-white/25 hover:text-white disabled:opacity-35"
-                >
-                  <Shuffle size={14} weight="bold" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  disabled={pickerLoading || pagingNext || pickerPool.length <= PAGE_SIZE}
-                  onClick={() => void handleNextPage()}
-                  className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white fluid-transition hover:bg-rose-500 active:scale-[0.98] disabled:opacity-35"
-                >
-                  <span>{pagingNext ? 'Yükleniyor...' : 'Sonraki'}</span>
-                  <CaretRight size={13} weight="bold" aria-hidden="true" />
-                </button>
+                  )
+                })}
               </div>
             </div>
-          </div>
 
-          {/* Clean Editorial 4-Column Poster Grid (No Floating Slop Badges) */}
-          {pickerLoading && visiblePicks.length === 0 ? (
-            <div className="grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, idx) => (
-                <div key={idx} className="flex flex-col gap-2">
-                  <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-white/[0.04]" />
-                  <div className="h-3.5 w-3/4 animate-pulse rounded bg-white/[0.04]" />
-                </div>
-              ))}
-            </div>
-          ) : visiblePicks.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/12 py-12 text-center">
-              <p className="text-sm font-medium text-slate-200">
-                Bu seçime uyan anime bulunamadı.
+            <div className="border-t border-white/8 pt-4">
+              <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Uzunluk
               </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {LENGTH_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={lengthPreset === p.id}
+                    onClick={() => setLengthPreset(p.id)}
+                    className={`cursor-pointer rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold fluid-transition ${
+                      lengthPreset === p.id
+                        ? 'border-rose-400/60 bg-rose-500/20 text-white'
+                        : 'border-white/8 bg-white/[0.025] text-slate-400 hover:border-white/20 hover:text-slate-200'
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="border-t border-white/8 pt-4">
+              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-medium text-slate-200 select-none">
+                <span>Sadece bitmiş seriler</span>
+                <input
+                  type="checkbox"
+                  checked={finishedOnly}
+                  onChange={(e) => setFinishedOnly(e.target.checked)}
+                  className="h-4 w-4 cursor-pointer rounded accent-rose-500"
+                />
+              </label>
+            </div>
+
+            <div className="flex items-center gap-1.5 border-t border-white/8 pt-4">
               <button
                 type="button"
-                onClick={() => {
-                  setMood('all')
-                  setLengthPreset('any')
-                  setFinishedOnly(false)
-                }}
-                className="mt-2.5 cursor-pointer text-xs font-semibold text-rose-300 underline underline-offset-4 hover:text-rose-200"
+                disabled={pickerLoading || pickerPool.length <= PAGE_SIZE}
+                onClick={handlePrevPage}
+                aria-label="Önceki öneriler"
+                title="Önceki"
+                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/12 bg-white/[0.04] text-slate-300 fluid-transition hover:border-white/25 hover:text-white disabled:opacity-35"
               >
-                Filtreleri sıfırla
+                <CaretLeft size={14} weight="bold" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={pickerLoading || pickerPool.length <= PAGE_SIZE}
+                onClick={handleRandomPage}
+                aria-label="Karıştır"
+                title="Karıştır"
+                className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/12 bg-white/[0.04] text-slate-300 fluid-transition hover:border-white/25 hover:text-white disabled:opacity-35"
+              >
+                <Shuffle size={14} weight="bold" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                disabled={pickerLoading || pagingNext || pickerPool.length <= PAGE_SIZE}
+                onClick={() => void handleNextPage()}
+                className="inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white fluid-transition hover:bg-rose-500 active:scale-[0.98] disabled:opacity-35"
+              >
+                <span>{pagingNext ? 'Yükleniyor...' : 'Sonraki 4'}</span>
+                <CaretRight size={13} weight="bold" aria-hidden="true" />
               </button>
             </div>
-          ) : (
-            <div
-              key={`${activeFilterKey}-${pageIndex}`}
-              className="stagger-grid grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-4"
-            >
-              {visiblePicks.map(({ entry }) => {
-                const anime = entry.anime
-                const title = getDisplayTitle(anime)
-                const inList = myListIds.has(anime.id)
-                const shouldBlur = safeMode && anime.isEcchi
-                const topGenres = anime.genres.slice(0, 2).map(translateGenre).join(', ')
-
-                return (
-                  <article
-                    key={anime.id}
-                    className="anime-card stagger-item group flex flex-col"
-                  >
-                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-slate-900">
-                      <img
-                        key={anime.coverImage}
-                        src={anime.coverImage}
-                        alt={title}
-                        decoding="async"
-                        onError={(e) => {
-                          e.currentTarget.src = getPosterPlaceholderSvg(title)
-                        }}
-                        className={`h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04] ${
-                          shouldBlur ? 'scale-110 blur-md' : ''
-                        }`}
-                      />
-
-                      {anime.averageScore && (
-                        <span className="pointer-events-none absolute right-2 top-2 inline-flex items-center gap-0.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur-sm">
-                          <Star size={10} weight="fill" aria-hidden="true" />
-                          {anime.averageScore}
-                        </span>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => onToggleMyList(anime)}
-                        aria-label={inList ? `${title} listemde` : `${title} listeme ekle`}
-                        title={inList ? 'Listemden çıkar' : 'Listeme ekle'}
-                        className={`card-action absolute bottom-2 right-2 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border backdrop-blur-md fluid-transition active:scale-95 ${
-                          inList
-                            ? 'border-emerald-400/60 bg-emerald-600/85 text-white'
-                            : 'border-white/20 bg-black/65 text-white opacity-90 hover:bg-rose-600 sm:opacity-0 sm:group-hover:opacity-100'
-                        }`}
-                      >
-                        {inList ? (
-                          <Check size={13} weight="bold" aria-hidden="true" />
-                        ) : (
-                          <Plus size={13} weight="bold" aria-hidden="true" />
-                        )}
-                      </button>
-                    </div>
-
-                    <div className="pt-2.5">
-                      <h3>
-                        <button
-                          type="button"
-                          onClick={() => onOpenDetail(anime)}
-                          className="card-link line-clamp-1 cursor-pointer text-left font-display text-[13.5px] font-bold text-slate-100 group-hover:text-white"
-                        >
-                          {title}
-                        </button>
-                      </h3>
-                      <p className="mt-0.5 truncate text-[11px] text-slate-400">
-                        {anime.episodes ? `${anime.episodes} Böl` : 'Yayında'}
-                        {anime.seasonYear ? ` • ${anime.seasonYear}` : ''}
-                        {topGenres ? ` • ${topGenres}` : ''}
-                      </p>
-                    </div>
-                  </article>
-                )
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* MODE 2: CLEAN SIMILAR ANIME DISCOVERY */}
-      {subMode === 'similar' && (
-        <div
-          role="tabpanel"
-          aria-labelledby="picker-tab-similar"
-          className="panel-animate flex flex-col gap-5"
-        >
-          {/* Clean Search Input + Minimal Quick Seed Links */}
-          <div className="flex flex-col gap-3">
-            <div ref={searchWrapRef} className="relative max-w-xl">
+          </div>
+        ) : (
+          /* Left Sidebar Body — Mode 2: Similar Source Picker */
+          <div className="mt-5 flex flex-col gap-4">
+            <div ref={searchWrapRef} className="relative">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Referans Anime
+              </p>
               <form onSubmit={handleSimilarSearchSubmit} className="relative">
                 <MagnifyingGlass
-                  size={16}
+                  size={15}
                   weight="light"
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
                   aria-hidden="true"
                 />
                 <input
@@ -656,9 +549,9 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
                     if (isImeComposing(e)) return
                     if (e.key === 'Escape') setSimilarDropdownOpen(false)
                   }}
-                  placeholder="Beğendiğin animeyi yaz (ör. Attack on Titan, Death Note, Frieren)..."
+                  placeholder="Anime adı yaz..."
                   aria-label="Benzer anime bulmak için anime ara"
-                  className="h-10 w-full rounded-xl border border-white/12 bg-white/[0.04] pl-10 pr-9 text-xs text-white placeholder:text-slate-500 fluid-transition focus:border-white/30 focus:bg-white/[0.06] focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-white/12 bg-black/45 pl-9 pr-8 text-xs text-white placeholder:text-slate-500 fluid-transition focus:border-white/30 focus:outline-none"
                 />
                 {similarQuery && (
                   <button
@@ -670,22 +563,22 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
                       setSimilarDropdownOpen(false)
                     }}
                     aria-label="Aramayı temizle"
-                    className="absolute right-2.5 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-slate-400 hover:text-white"
+                    className="absolute right-2 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded text-slate-400 hover:text-white"
                   >
-                    <X size={13} weight="bold" aria-hidden="true" />
+                    <X size={12} weight="bold" aria-hidden="true" />
                   </button>
                 )}
               </form>
 
               {similarDropdownOpen && similarQuery.trim().length > 0 && (
-                <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 max-h-64 overflow-y-auto rounded-xl border border-white/15 bg-[#0c0f1a]/98 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] backdrop-blur-xl">
+                <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 max-h-60 overflow-y-auto rounded-xl border border-white/15 bg-[#0c0f1a]/98 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] backdrop-blur-xl">
                   {similarSearching && similarSearchResults.length === 0 ? (
                     <p className="px-3 py-3 text-center text-xs text-slate-400">
                       Aranıyor...
                     </p>
                   ) : similarSearchResults.length === 0 ? (
                     <p className="px-3 py-3 text-center text-xs text-slate-400">
-                      Eşleşen anime bulunamadı.
+                      Sonuç bulunamadı.
                     </p>
                   ) : (
                     <ul className="flex flex-col gap-0.5">
@@ -696,21 +589,16 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
                             <button
                               type="button"
                               onClick={() => handleSelectSimilarSource(anime.id, title)}
-                              className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left fluid-transition hover:bg-white/[0.08]"
+                              className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left fluid-transition hover:bg-white/[0.08]"
                             >
                               <img
                                 src={anime.coverImage}
                                 alt={title}
-                                className="h-9 w-7 shrink-0 rounded object-cover"
+                                className="h-8 w-6 shrink-0 rounded object-cover"
                               />
                               <span className="min-w-0 flex-1 truncate text-xs font-medium text-white">
                                 {title}
                               </span>
-                              {anime.averageScore && (
-                                <span className="text-[11px] font-semibold text-amber-300">
-                                  %{anime.averageScore}
-                                </span>
-                              )}
                             </button>
                           </li>
                         )
@@ -721,174 +609,319 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
               )}
             </div>
 
-            {/* Quiet Quick Seed Row */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-[11px] text-slate-500">Hızlı seç:</span>
-              {myList.slice(0, 3).map((item) => {
-                const title = getDisplayTitle(item)
-                const active = selectedSourceId === item.id
-                return (
-                  <button
-                    key={`ml-${item.id}`}
-                    type="button"
-                    onClick={() => handleSelectSimilarSource(item.id, title)}
-                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium fluid-transition ${
-                      active
-                        ? 'bg-white text-slate-950'
-                        : 'bg-white/[0.05] text-slate-300 hover:bg-white/[0.1] hover:text-white'
-                    }`}
-                  >
-                    {title}
-                  </button>
-                )
-              })}
-              {POPULAR_SIMILAR_SEEDS.filter(
-                (s) => !myList.slice(0, 3).some((m) => m.id === s.id),
-              ).map((seed) => {
-                const active = selectedSourceId === seed.id
-                return (
-                  <button
-                    key={seed.id}
-                    type="button"
-                    onClick={() => handleSelectSimilarSource(seed.id, seed.label)}
-                    className={`cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-medium fluid-transition ${
-                      active
-                        ? 'bg-white text-slate-950'
-                        : 'bg-white/[0.05] text-slate-300 hover:bg-white/[0.1] hover:text-white'
-                    }`}
-                  >
-                    {seed.label}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* Slim Selected Source Anchor */}
-          {similarSourceAnime && !similarLoading && (
-            <div className="flex items-center gap-3 border-y border-white/8 py-3">
-              <img
-                src={similarSourceAnime.coverImage}
-                alt=""
-                className="h-11 w-8 shrink-0 rounded-md object-cover"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs text-slate-300">
-                  <strong className="font-semibold text-white">
-                    {getDisplayTitle(similarSourceAnime)}
-                  </strong>{' '}
-                  benzeri öneriler
-                </p>
-                {similarSourceAnime.genres.length > 0 && (
-                  <p className="truncate text-[11px] text-slate-500">
-                    {similarSourceAnime.genres.slice(0, 4).map(translateGenre).join(' • ')}
-                  </p>
-                )}
+            <div className="border-t border-white/8 pt-4">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Hızlı Seçim
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {myList.slice(0, 3).map((item) => {
+                  const title = getDisplayTitle(item)
+                  const active = selectedSourceId === item.id
+                  return (
+                    <button
+                      key={`ml-${item.id}`}
+                      type="button"
+                      onClick={() => handleSelectSimilarSource(item.id, title)}
+                      className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-medium fluid-transition ${
+                        active
+                          ? 'border-white/30 bg-white text-slate-950'
+                          : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/20 hover:text-white'
+                      }`}
+                    >
+                      {title}
+                    </button>
+                  )
+                })}
+                {POPULAR_SIMILAR_SEEDS.filter(
+                  (s) => !myList.slice(0, 3).some((m) => m.id === s.id),
+                ).map((seed) => {
+                  const active = selectedSourceId === seed.id
+                  return (
+                    <button
+                      key={seed.id}
+                      type="button"
+                      onClick={() => handleSelectSimilarSource(seed.id, seed.label)}
+                      className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-medium fluid-transition ${
+                        active
+                          ? 'border-white/30 bg-white text-slate-950'
+                          : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/20 hover:text-white'
+                      }`}
+                    >
+                      {seed.label}
+                    </button>
+                  )
+                })}
               </div>
-              <span className="shrink-0 text-[11px] text-slate-500">
-                {Math.min(8, similarMatches.length)} seri
+            </div>
+
+            {similarSourceAnime && (
+              <div className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+                <img
+                  src={similarSourceAnime.coverImage}
+                  alt=""
+                  className="h-12 w-9 shrink-0 rounded-md object-cover"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] uppercase tracking-wider text-slate-500">
+                    Seçili Seri
+                  </p>
+                  <p className="truncate text-xs font-bold text-white">
+                    {getDisplayTitle(similarSourceAnime)}
+                  </p>
+                  {similarSourceAnime.genres.length > 0 && (
+                    <p className="truncate text-[10px] text-slate-400">
+                      {similarSourceAnime.genres.slice(0, 3).map(translateGenre).join(', ')}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </aside>
+
+      {/* RIGHT CONTENT STAGE: Dedicated Anime Results Showcase */}
+      <div className="min-w-0">
+        {subMode === 'mood' ? (
+          <div
+            role="tabpanel"
+            aria-labelledby="picker-tab-mood"
+            className="panel-animate flex flex-col gap-4"
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-white sm:text-lg">
+                {MOOD_OPTIONS.find((m) => m.id === mood)?.label ?? 'Öneriler'} Seçkisi
+              </h2>
+              <span className="text-xs text-slate-400">
+                {pickerLoading ? 'Yükleniyor...' : `Sayfa ${pageIndex + 1}`}
               </span>
             </div>
-          )}
 
-          {/* Clean 4-Column Similar Poster Grid */}
-          {similarLoading ? (
-            <div className="grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-4">
-              {Array.from({ length: 8 }).map((_, idx) => (
-                <div key={idx} className="flex flex-col gap-2">
-                  <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-white/[0.04]" />
-                  <div className="h-3.5 w-3/4 animate-pulse rounded bg-white/[0.04]" />
-                </div>
-              ))}
-            </div>
-          ) : similarMatches.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/12 py-10 text-center">
-              <p className="text-xs text-slate-400">
-                Bu seri için benzer öneri bulunamadı.
-              </p>
-            </div>
-          ) : (
-            <div
-              key={selectedSourceId ?? 'none'}
-              className="stagger-grid grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-4"
-            >
-              {similarMatches.slice(0, 8).map((match) => {
-                const title = getDisplayTitle(match.anime)
-                const inList = myListIds.has(match.anime.id)
-                const shouldBlur = safeMode && match.anime.isEcchi
-                const sharedLine = match.sharedGenres
-                  .slice(0, 2)
-                  .map(translateGenre)
-                  .join(', ')
+            {pickerLoading && visiblePicks.length === 0 ? (
+              <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, idx) => (
+                  <div key={idx} className="flex flex-col gap-2">
+                    <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-white/[0.04]" />
+                    <div className="h-3.5 w-3/4 animate-pulse rounded bg-white/[0.04]" />
+                  </div>
+                ))}
+              </div>
+            ) : visiblePicks.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-white/12 py-14 text-center">
+                <p className="text-sm font-medium text-slate-200">
+                  Bu seçime uyan anime bulunamadı.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMood('all')
+                    setLengthPreset('any')
+                    setFinishedOnly(false)
+                  }}
+                  className="mt-2.5 cursor-pointer text-xs font-semibold text-rose-300 underline underline-offset-4 hover:text-rose-200"
+                >
+                  Filtreleri sıfırla
+                </button>
+              </div>
+            ) : (
+              <div
+                key={`${activeFilterKey}-${pageIndex}`}
+                className="stagger-grid grid grid-cols-2 gap-4 xl:grid-cols-4"
+              >
+                {visiblePicks.map(({ entry }) => {
+                  const anime = entry.anime
+                  const title = getDisplayTitle(anime)
+                  const inList = myListIds.has(anime.id)
+                  const shouldBlur = safeMode && anime.isEcchi
+                  const topGenres = anime.genres.slice(0, 2).map(translateGenre).join(', ')
 
-                return (
-                  <article
-                    key={match.anime.id}
-                    className="anime-card stagger-item group flex flex-col"
-                  >
-                    <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-slate-900">
-                      <img
-                        src={match.anime.coverImage}
-                        alt={title}
-                        loading="lazy"
-                        decoding="async"
-                        onError={(e) => {
-                          e.currentTarget.src = getPosterPlaceholderSvg(title)
-                        }}
-                        className={`h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04] ${
-                          shouldBlur ? 'scale-110 blur-md' : ''
-                        }`}
-                      />
+                  return (
+                    <article
+                      key={anime.id}
+                      onPointerEnter={() => onPrefetchDetail?.(anime)}
+                      onPointerDown={() => onPrefetchDetail?.(anime)}
+                      className="anime-card stagger-item group flex flex-col"
+                    >
+                      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-slate-900">
+                        <img
+                          key={anime.coverImage}
+                          src={anime.coverImage}
+                          alt={title}
+                          decoding="async"
+                          onError={(e) => {
+                            e.currentTarget.src = getPosterPlaceholderSvg(title)
+                          }}
+                          className={`h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04] ${
+                            shouldBlur ? 'scale-110 blur-md' : ''
+                          }`}
+                        />
 
-                      {match.anime.averageScore && (
-                        <span className="pointer-events-none absolute right-2 top-2 inline-flex items-center gap-0.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur-sm">
-                          <Star size={10} weight="fill" aria-hidden="true" />
-                          {match.anime.averageScore}
-                        </span>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => onToggleMyList(match.anime)}
-                        aria-label={inList ? `${title} listemde` : `${title} listeme ekle`}
-                        title={inList ? 'Listemden çıkar' : 'Listeme ekle'}
-                        className={`card-action absolute bottom-2 right-2 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border backdrop-blur-md fluid-transition active:scale-95 ${
-                          inList
-                            ? 'border-emerald-400/60 bg-emerald-600/85 text-white'
-                            : 'border-white/20 bg-black/65 text-white opacity-90 hover:bg-rose-600 sm:opacity-0 sm:group-hover:opacity-100'
-                        }`}
-                      >
-                        {inList ? (
-                          <Check size={13} weight="bold" aria-hidden="true" />
-                        ) : (
-                          <Plus size={13} weight="bold" aria-hidden="true" />
+                        {anime.averageScore && (
+                          <span className="pointer-events-none absolute right-2 top-2 inline-flex items-center gap-0.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur-sm">
+                            <Star size={10} weight="fill" aria-hidden="true" />
+                            {anime.averageScore}
+                          </span>
                         )}
-                      </button>
-                    </div>
 
-                    <div className="pt-2.5">
-                      <h4>
                         <button
                           type="button"
-                          onClick={() => onOpenDetail(match.anime)}
-                          className="card-link line-clamp-1 cursor-pointer text-left font-display text-[13.5px] font-bold text-slate-100 group-hover:text-white"
+                          onClick={() => onToggleMyList(anime)}
+                          aria-label={inList ? `${title} listemde` : `${title} listeme ekle`}
+                          title={inList ? 'Listemden çıkar' : 'Listeme ekle'}
+                          className={`card-action absolute bottom-2 right-2 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border backdrop-blur-md fluid-transition active:scale-95 ${
+                            inList
+                              ? 'border-emerald-400/60 bg-emerald-600/85 text-white'
+                              : 'border-white/20 bg-black/65 text-white opacity-90 hover:bg-rose-600 sm:opacity-0 sm:group-hover:opacity-100'
+                          }`}
                         >
-                          {title}
+                          {inList ? (
+                            <Check size={13} weight="bold" aria-hidden="true" />
+                          ) : (
+                            <Plus size={13} weight="bold" aria-hidden="true" />
+                          )}
                         </button>
-                      </h4>
-                      <p className="mt-0.5 truncate text-[11px] text-slate-400">
-                        {match.anime.seasonYear ? `${match.anime.seasonYear}` : ''}
-                        {match.anime.seasonYear && sharedLine ? ' • ' : ''}
-                        {sharedLine || 'Benzer atmosfer'}
-                      </p>
-                    </div>
-                  </article>
-                )
-              })}
+                      </div>
+
+                      <div className="pt-2.5">
+                        <h3>
+                          <button
+                            type="button"
+                            onClick={() => onOpenDetail(anime)}
+                            className="card-link line-clamp-1 cursor-pointer text-left font-display text-[13.5px] font-bold text-slate-100 group-hover:text-white"
+                          >
+                            {title}
+                          </button>
+                        </h3>
+                        <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                          {anime.episodes ? `${anime.episodes} Böl` : 'Yayında'}
+                          {anime.seasonYear ? ` • ${anime.seasonYear}` : ''}
+                          {topGenres ? ` • ${topGenres}` : ''}
+                        </p>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div
+            role="tabpanel"
+            aria-labelledby="picker-tab-similar"
+            className="panel-animate flex flex-col gap-4"
+          >
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-white sm:text-lg">
+                {similarSourceAnime
+                  ? `${getDisplayTitle(similarSourceAnime)} Benzerleri`
+                  : 'Benzer Seriler'}
+              </h2>
+              {!similarLoading && (
+                <span className="text-xs text-slate-400">
+                  {Math.min(8, similarMatches.length)} öneri
+                </span>
+              )}
             </div>
-          )}
-        </div>
-      )}
+
+            {similarLoading ? (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+                {Array.from({ length: 8 }).map((_, idx) => (
+                  <div key={idx} className="flex flex-col gap-2">
+                    <div className="aspect-[2/3] w-full animate-pulse rounded-xl bg-white/[0.04]" />
+                    <div className="h-3.5 w-3/4 animate-pulse rounded bg-white/[0.04]" />
+                  </div>
+                ))}
+              </div>
+            ) : similarMatches.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-white/12 py-14 text-center">
+                <p className="text-xs text-slate-400">
+                  Bu seri için benzer öneri bulunamadı.
+                </p>
+              </div>
+            ) : (
+              <div
+                key={selectedSourceId ?? 'none'}
+                className="stagger-grid grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4"
+              >
+                {similarMatches.slice(0, 8).map((match) => {
+                  const title = getDisplayTitle(match.anime)
+                  const inList = myListIds.has(match.anime.id)
+                  const shouldBlur = safeMode && match.anime.isEcchi
+                  const sharedLine = match.sharedGenres
+                    .slice(0, 2)
+                    .map(translateGenre)
+                    .join(', ')
+
+                  return (
+                    <article
+                      key={match.anime.id}
+                      onPointerEnter={() => onPrefetchDetail?.(match.anime)}
+                      onPointerDown={() => onPrefetchDetail?.(match.anime)}
+                      className="anime-card stagger-item group flex flex-col"
+                    >
+                      <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-slate-900">
+                        <img
+                          src={match.anime.coverImage}
+                          alt={title}
+                          decoding="async"
+                          onError={(e) => {
+                            e.currentTarget.src = getPosterPlaceholderSvg(title)
+                          }}
+                          className={`h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04] ${
+                            shouldBlur ? 'scale-110 blur-md' : ''
+                          }`}
+                        />
+
+                        {match.anime.averageScore && (
+                          <span className="pointer-events-none absolute right-2 top-2 inline-flex items-center gap-0.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 backdrop-blur-sm">
+                            <Star size={10} weight="fill" aria-hidden="true" />
+                            {match.anime.averageScore}
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => onToggleMyList(match.anime)}
+                          aria-label={inList ? `${title} listemde` : `${title} listeme ekle`}
+                          title={inList ? 'Listemden çıkar' : 'Listeme ekle'}
+                          className={`card-action absolute bottom-2 right-2 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border backdrop-blur-md fluid-transition active:scale-95 ${
+                            inList
+                              ? 'border-emerald-400/60 bg-emerald-600/85 text-white'
+                              : 'border-white/20 bg-black/65 text-white opacity-90 hover:bg-rose-600 sm:opacity-0 sm:group-hover:opacity-100'
+                          }`}
+                        >
+                          {inList ? (
+                            <Check size={13} weight="bold" aria-hidden="true" />
+                          ) : (
+                            <Plus size={13} weight="bold" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+
+                      <div className="pt-2.5">
+                        <h3>
+                          <button
+                            type="button"
+                            onClick={() => onOpenDetail(match.anime)}
+                            className="card-link line-clamp-1 cursor-pointer text-left font-display text-[13.5px] font-bold text-slate-100 group-hover:text-white"
+                          >
+                            {title}
+                          </button>
+                        </h3>
+                        <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                          {match.anime.seasonYear ? `${match.anime.seasonYear}` : ''}
+                          {match.anime.seasonYear && sharedLine ? ' • ' : ''}
+                          {sharedLine || 'Benzer atmosfer'}
+                        </p>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   )
 })

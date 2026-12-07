@@ -21,6 +21,7 @@ import { useCountdown } from '../hooks/useCountdown'
 import type { AnimeItem } from '../types/anime'
 
 interface HeroShowcaseProps {
+  isActive?: boolean
   spotlightList: AnimeItem[]
   upcomingList: AnimeItem[]
   pollLeader: { anime: AnimeItem; votes: number } | null
@@ -72,6 +73,7 @@ function UpcomingChip({
 }
 
 export const HeroShowcase = memo(function HeroShowcase({
+  isActive = true,
   spotlightList,
   upcomingList,
   pollLeader,
@@ -86,6 +88,10 @@ export const HeroShowcase = memo(function HeroShowcase({
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false,
   )
+  const [tabVisible, setTabVisible] = useState(() =>
+    typeof document !== 'undefined' ? !document.hidden : true,
+  )
+  const [resumeTick, setResumeTick] = useState(0)
   const [failedBannerIds, setFailedBannerIds] = useState<Set<number>>(new Set())
 
   const season = getCurrentAnimeSeason()
@@ -93,9 +99,37 @@ export const HeroShowcase = memo(function HeroShowcase({
   const safeIndex = activeIndex < slides.length ? activeIndex : 0
   const activeAnime = slides[safeIndex] ?? null
   const countdown = useCountdown(activeAnime?.nextAiringEpisode?.airingAt)
-  const effectivePaused = isPaused || slides.length <= 1
+  const effectivePaused = isPaused || !isActive || !tabVisible || slides.length <= 1
 
-  // Preload all 5 spotlight banner & cover images once so 3s transitions never stall
+  useEffect(() => {
+    const onVisibility = () => {
+      const visible = !document.hidden
+      setTabVisible(visible)
+      if (visible) {
+        setResumeTick((t) => t + 1)
+      }
+    }
+    const onFocus = () => {
+      if (!document.hidden) {
+        setTabVisible(true)
+        setResumeTick((t) => t + 1)
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (isActive && !document.hidden) {
+      setResumeTick((t) => t + 1)
+    }
+  }, [isActive])
+
+  // Preload all 5 spotlight banner & cover images once so transitions never stall
   useEffect(() => {
     for (const slide of slides) {
       const src = slide.bannerImage || slide.coverImage
@@ -107,16 +141,16 @@ export const HeroShowcase = memo(function HeroShowcase({
     }
   }, [slides])
 
-  // Reliable 6-second auto-advance synced 1:1 with the progress bar (never freezes on mouse rest)
+  // Reliable 6-second auto-advance synced 1:1 with progress bar; always resumes when returning to tab or Home
   useEffect(() => {
     if (effectivePaused) return
-    const timer = window.setTimeout(() => {
+    const timer = window.setInterval(() => {
       if (!document.hidden) {
         setActiveIndex((prev) => (prev + 1) % slides.length)
       }
     }, 6000)
-    return () => window.clearTimeout(timer)
-  }, [safeIndex, effectivePaused, slides.length])
+    return () => window.clearInterval(timer)
+  }, [safeIndex, effectivePaused, slides.length, resumeTick])
 
   const title = activeAnime ? getDisplayTitle(activeAnime) : 'Sezon Vitrini'
   const bannerFailed = activeAnime ? failedBannerIds.has(activeAnime.id) : false
@@ -382,7 +416,7 @@ export const HeroShowcase = memo(function HeroShowcase({
                       </div>
                       {selected && (
                         <span
-                          key={`prog-${slide.id}-${safeIndex}`}
+                          key={`prog-${slide.id}-${safeIndex}-${resumeTick}`}
                           aria-hidden="true"
                           data-paused={effectivePaused ? 'true' : 'false'}
                           className="spotlight-progress-bar pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-rose-500 to-violet-400"

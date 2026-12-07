@@ -57,6 +57,7 @@ interface DiscoveryHubProps {
   watchProgress: Record<number, WatchProgressEntry>
   quickSuggestions: AnimeItem[]
   onOpenDetail: (anime: AnimeItem) => void
+  onPrefetchDetail?: (anime: AnimeItem) => void
   onSelectAnimeById: (id: number) => void
   onToggleMyList: (anime: AnimeItem) => void
   onRemoveFromMyList: (animeId: number) => void
@@ -140,6 +141,7 @@ export const DiscoveryHub = memo(function DiscoveryHub({
   watchProgress,
   quickSuggestions,
   onOpenDetail,
+  onPrefetchDetail,
   onSelectAnimeById,
   onToggleMyList,
   onRemoveFromMyList,
@@ -635,6 +637,7 @@ export const DiscoveryHub = memo(function DiscoveryHub({
             safeMode={safeMode}
             myListIds={myListIds}
             onOpenDetail={onOpenDetail}
+            onPrefetchDetail={onPrefetchDetail}
             onToggleMyList={onToggleMyList}
           />
         )}
@@ -654,6 +657,7 @@ export const DiscoveryHub = memo(function DiscoveryHub({
             myList={myList}
             myListIds={myListIds}
             onOpenDetail={onOpenDetail}
+            onPrefetchDetail={onPrefetchDetail}
             onToggleMyList={onToggleMyList}
           />
         )}

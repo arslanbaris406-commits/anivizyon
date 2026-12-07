@@ -114,6 +114,22 @@ export const ScheduleBoard = memo(function ScheduleBoard({
   const dayEntries = entriesByDay[selectedDay] ?? []
   const activeDayMeta = WEEKDAYS.find((d) => d.iso === selectedDay) ?? WEEKDAYS[0]
 
+  // Warm cover & banner images for the active day so thumbnails and modal headers open instantly
+  useEffect(() => {
+    for (const entry of dayEntries) {
+      if (entry.anime.coverImage && /^https?:\/\//.test(entry.anime.coverImage)) {
+        const img = new Image()
+        img.decoding = 'async'
+        img.src = entry.anime.coverImage
+      }
+      if (entry.anime.bannerImage && /^https?:\/\//.test(entry.anime.bannerImage)) {
+        const b = new Image()
+        b.decoding = 'async'
+        b.src = entry.anime.bannerImage
+      }
+    }
+  }, [dayEntries])
+
   const handleDayKeyDown = (event: KeyboardEvent<HTMLButtonElement>, idx: number) => {
     let next = idx
     if (event.key === 'ArrowRight') next = (idx + 1) % WEEKDAYS.length
@@ -255,7 +271,8 @@ export const ScheduleBoard = memo(function ScheduleBoard({
             return (
               <article
                 key={entry.id}
-                onMouseEnter={() => onPrefetchDetail?.(entry.anime)}
+                onPointerEnter={() => onPrefetchDetail?.(entry.anime)}
+                onPointerDown={() => onPrefetchDetail?.(entry.anime)}
                 className="anime-card group flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] px-3 py-2.5 fluid-transition hover:border-white/20 hover:bg-white/[0.05]"
               >
                 {/* Clean TSİ Clock Column */}
@@ -271,17 +288,37 @@ export const ScheduleBoard = memo(function ScheduleBoard({
                   />
                 </div>
 
-                {/* Crisp Mini Poster */}
+                {/* Crisp Mini Poster (Immediate Load + Multi-Step Fallback) */}
                 <div className="h-14 w-10 shrink-0 overflow-hidden rounded-lg bg-slate-900">
                   <img
-                    src={entry.anime.coverImage}
+                    src={
+                      entry.anime.coverImage ||
+                      entry.anime.bannerImage ||
+                      getPosterPlaceholderSvg(title)
+                    }
                     alt={title}
                     width={40}
                     height={56}
-                    loading="lazy"
                     decoding="async"
                     onError={(e) => {
-                      e.currentTarget.src = getPosterPlaceholderSvg(title)
+                      const img = e.currentTarget
+                      const step = img.dataset.fallbackStep ?? '0'
+                      if (
+                        step === '0' &&
+                        entry.anime.coverImage &&
+                        /^https?:\/\//.test(entry.anime.coverImage)
+                      ) {
+                        img.dataset.fallbackStep = '1'
+                        img.src = `/api/img-proxy?url=${encodeURIComponent(entry.anime.coverImage)}`
+                        return
+                      }
+                      if (step !== '2' && entry.anime.bannerImage) {
+                        img.dataset.fallbackStep = '2'
+                        img.src = entry.anime.bannerImage
+                        return
+                      }
+                      img.dataset.fallbackStep = '3'
+                      img.src = getPosterPlaceholderSvg(title)
                     }}
                     className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${
                       shouldBlur ? 'scale-110 blur-sm' : ''

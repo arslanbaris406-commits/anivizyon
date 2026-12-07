@@ -272,6 +272,16 @@ export function App() {
   const handlePrefetchAnime = useCallback((anime: AnimeItem) => {
     void loadAnimeDetailModal()
     void fetchAnimeDetailById(anime.id)
+    if (anime.bannerImage && /^https?:\/\//.test(anime.bannerImage)) {
+      const bannerPreload = new Image()
+      bannerPreload.decoding = 'async'
+      bannerPreload.src = anime.bannerImage
+    }
+    if (anime.coverImage && /^https?:\/\//.test(anime.coverImage)) {
+      const coverPreload = new Image()
+      coverPreload.decoding = 'async'
+      coverPreload.src = anime.coverImage
+    }
   }, [])
 
   const lastSnapshotJsonRef = useRef<string>('')
@@ -914,6 +924,7 @@ export function App() {
           className={`spa-view ${activeView === 'home' ? '' : 'inactive'}`}
         >
           <HeroShowcase
+            isActive={activeView === 'home'}
             spotlightList={spotlightList}
             upcomingList={upcomingList}
             pollLeader={pollLeader}
@@ -1001,6 +1012,7 @@ export function App() {
                 watchProgress={watchProgress}
                 quickSuggestions={quickSuggestions}
                 onOpenDetail={setSelectedAnime}
+                onPrefetchDetail={handlePrefetchAnime}
                 onSelectAnimeById={handleSelectAnimeById}
                 onToggleMyList={handleToggleMyList}
                 onRemoveFromMyList={handleRemoveFromMyList}

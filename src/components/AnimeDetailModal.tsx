@@ -29,6 +29,7 @@ import {
   getPosterPlaceholderSvg,
   translateFormat,
   translateGenre,
+  translateSeason,
   translateStatus,
 } from '../data/turkishTaxonomy'
 import { useCountdown } from '../hooks/useCountdown'
@@ -124,6 +125,7 @@ export function AnimeDetailModal({
     data: MalAnimeStats | null
   } | null>(null)
   const [extrasOpen, setExtrasOpen] = useState(false)
+  const [loadedBannerUrl, setLoadedBannerUrl] = useState<string | null>(null)
   const [translatedSynopsis, setTranslatedSynopsis] = useState<{
     id: number
     text: string
@@ -383,7 +385,12 @@ export function AnimeDetailModal({
   const animeVibes = displayAnime ? vibeCounts[displayAnime.id] ?? {} : {}
   const myAnimeVibeVotes = displayAnime ? userVibeVotes[displayAnime.id] ?? {} : {}
 
-  const bannerSrc = displayAnime?.bannerImage || displayAnime?.coverImage || null
+  const bannerUrl = displayAnime?.bannerImage ?? null
+  const coverUrl = displayAnime?.coverImage ?? null
+  const isBannerReady = Boolean(bannerUrl && loadedBannerUrl === bannerUrl)
+  const seasonLabel = displayAnime
+    ? translateSeason(displayAnime.season, displayAnime.seasonYear)
+    : null
   const safeExternalLinks = displayAnime
     ? displayAnime.externalLinks.filter((link) => /^https:\/\//i.test(link.url))
     : []
@@ -401,16 +408,27 @@ export function AnimeDetailModal({
             ref={scrollBodyRef}
             className="custom-scroller modal-scroll-body max-h-[88dvh] overflow-y-auto overflow-x-hidden"
           >
-            {/* Clean Full-Bleed Header Banner */}
-            <div className="relative h-28 w-full overflow-hidden sm:h-40">
-              {bannerSrc ? (
+            {/* Instant Zero-Latency Header Banner (Cached Cover Blur + Smooth Banner Crossfade) */}
+            <div className="relative h-28 w-full overflow-hidden bg-[#101423] sm:h-40">
+              {coverUrl && (
                 <img
-                  src={bannerSrc}
+                  src={coverUrl}
                   alt=""
-                  className="h-full w-full object-cover object-center opacity-50"
+                  aria-hidden="true"
+                  className="absolute inset-0 h-full w-full scale-110 object-cover object-center opacity-45 blur-xl"
                 />
-              ) : (
-                <div className="h-full w-full bg-gradient-to-br from-slate-900 via-[#0e1222] to-[#0b0e18]" />
+              )}
+              {bannerUrl && (
+                <img
+                  key={bannerUrl}
+                  src={bannerUrl}
+                  alt=""
+                  decoding="async"
+                  onLoad={() => setLoadedBannerUrl(bannerUrl)}
+                  className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-300 ${
+                    isBannerReady ? 'opacity-55' : 'opacity-0'
+                  }`}
+                />
               )}
               <div
                 aria-hidden="true"
@@ -432,12 +450,18 @@ export function AnimeDetailModal({
             <div className="relative px-5 pb-6 sm:px-8 sm:pb-8">
               <div className="-mt-12 flex items-end gap-4 sm:-mt-16 sm:gap-5">
                 <img
-                  src={
-                    displayAnime.coverImage ||
-                    getPosterPlaceholderSvg(getDisplayTitle(displayAnime))
-                  }
+                  src={coverUrl || getPosterPlaceholderSvg(getDisplayTitle(displayAnime))}
                   alt={`${getDisplayTitle(displayAnime)} kapak`}
-                  className="aspect-[2/3] w-24 shrink-0 rounded-xl border border-white/15 object-cover shadow-[0_18px_40px_rgba(0,0,0,0.85)] sm:w-32"
+                  onError={(e) => {
+                    const img = e.currentTarget
+                    if (!img.dataset.proxied && coverUrl && /^https?:\/\//.test(coverUrl)) {
+                      img.dataset.proxied = '1'
+                      img.src = `/api/img-proxy?url=${encodeURIComponent(coverUrl)}`
+                    } else {
+                      img.src = getPosterPlaceholderSvg(getDisplayTitle(displayAnime))
+                    }
+                  }}
+                  className="aspect-[2/3] w-24 shrink-0 rounded-xl border border-white/15 bg-slate-900 object-cover shadow-[0_18px_40px_rgba(0,0,0,0.85)] sm:w-32"
                 />
 
                 <div className="min-w-0 flex-1 pb-0.5">
@@ -448,7 +472,7 @@ export function AnimeDetailModal({
                     {getDisplayTitle(displayAnime)}
                   </h1>
 
-                  {/* Crisp Single-Line Metadata Row (No Box Spam) */}
+                  {/* Crisp Key Facts Row */}
                   <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-300">
                     {displayAnime.averageScore && (
                       <span className="inline-flex items-center gap-1 font-bold text-amber-300">
@@ -474,44 +498,75 @@ export function AnimeDetailModal({
                           : ''}
                     </span>
 
-                    {displayAnime.seasonYear && (
+                    {displayAnime.duration && (
                       <>
                         <span className="text-slate-600">•</span>
-                        <span>{displayAnime.seasonYear}</span>
+                        <span>{displayAnime.duration} dk</span>
+                      </>
+                    )}
+
+                    {(seasonLabel || displayAnime.seasonYear) && (
+                      <>
+                        <span className="text-slate-600">•</span>
+                        <span>{seasonLabel ?? displayAnime.seasonYear}</span>
                       </>
                     )}
 
                     <span className="text-slate-600">•</span>
                     <span>{translateStatus(displayAnime.status)}</span>
+                  </div>
+
+                  {/* Studio + Verified Community Member Count */}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-400">
+                    {displayAnime.studios.length > 0 && (
+                      <span className="inline-flex items-center gap-1">
+                        <span>Stüdyo:</span>
+                        {displayAnime.studios.slice(0, 2).map((st, idx) => (
+                          <span key={st} className="inline-flex items-center gap-1">
+                            {idx > 0 && <span className="text-slate-600">/</span>}
+                            <button
+                              type="button"
+                              onClick={() => onOpenStudioTab(st)}
+                              className="cursor-pointer font-semibold text-rose-300 underline decoration-rose-400/40 underline-offset-2 fluid-transition hover:text-rose-200"
+                            >
+                              {st}
+                            </button>
+                          </span>
+                        ))}
+                      </span>
+                    )}
 
                     {verifiedViewers > 0 && (
                       <>
-                        <span className="text-slate-600">•</span>
-                        <span title={`${verifiedViewers.toLocaleString('tr-TR')} (${viewerSourceLabel})`}>
-                          {formatCompactCount(verifiedViewers)} izleyici
+                        {displayAnime.studios.length > 0 && (
+                          <span className="text-slate-600">•</span>
+                        )}
+                        <span
+                          title={`${viewerSourceLabel} kayıtlı liste üyesi (küresel TV/platform izlenmesi dahil değildir)`}
+                        >
+                          {formatCompactCount(verifiedViewers)} {viewerSourceLabel} üyesi
                         </span>
                       </>
                     )}
                   </div>
 
-                  {/* Subtle Inline Genres + Clickable Studio */}
-                  <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-400">
-                    {displayAnime.studios[0] && (
-                      <button
-                        type="button"
-                        onClick={() => onOpenStudioTab(displayAnime.studios[0])}
-                        className="cursor-pointer font-semibold text-rose-300 underline decoration-rose-400/40 underline-offset-2 fluid-transition hover:text-rose-200"
-                      >
-                        {displayAnime.studios[0]}
-                      </button>
-                    )}
-                    {displayAnime.studios[0] && displayAnime.genres.length > 0 && (
-                      <span className="text-slate-600">•</span>
-                    )}
-                    <span>
-                      {displayAnime.genres.slice(0, 4).map(translateGenre).join(', ')}
-                    </span>
-                  </div>
+                  {/* Clean Genre Chips */}
+                  {displayAnime.genres.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {displayAnime.genres.slice(0, 5).map((genre) => (
+                        <span
+                          key={genre}
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                            genre === 'Ecchi'
+                              ? 'border-rose-500/35 bg-rose-500/12 text-rose-200'
+                              : 'border-white/10 bg-white/[0.04] text-slate-200'
+                          }`}
+                        >
+                          {translateGenre(genre)}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -652,19 +707,22 @@ export function AnimeDetailModal({
                     </div>
                   )}
 
-                  {/* Clean Editorial Synopsis */}
+                  {/* Clean Editorial Story Synopsis (Real Translated Main Story) */}
                   <div>
-                    <p className="text-[13.5px] font-medium leading-relaxed text-slate-100">
-                      {buildTurkishSummary(displayAnime)}
-                    </p>
+                    <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      Hikaye Özeti
+                    </h2>
 
                     {turkishParagraphs.length === 0 ? (
-                      <div className="mt-3 space-y-2">
+                      <div className="space-y-2">
+                        <p className="text-[13.5px] leading-relaxed text-slate-300">
+                          {buildTurkishSummary(displayAnime)}
+                        </p>
                         <div className="h-3 w-full animate-pulse rounded bg-white/8" />
                         <div className="h-3 w-4/5 animate-pulse rounded bg-white/8" />
                       </div>
                     ) : (
-                      <div className="mt-3 space-y-2.5 text-[13.5px] leading-relaxed text-slate-300">
+                      <div className="space-y-2.5 text-[13.5px] leading-relaxed text-slate-200">
                         {turkishParagraphs.map((paragraph, idx) => (
                           <p key={idx}>{paragraph}</p>
                         ))}
