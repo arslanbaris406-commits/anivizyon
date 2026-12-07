@@ -18,7 +18,7 @@ export function readJsonBody(req: IncomingMessage): Promise<Record<string, unkno
     let total = 0
     req.on('data', (chunk: Buffer) => {
       total += chunk.length
-      if (total > 32 * 1024) {
+      if (total > 128 * 1024) {
         reject(new Error('Body too large'))
         return
       }

@@ -19,8 +19,32 @@ import {
 } from './icons'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { SITE_THEMES, type SiteThemeId } from '../data/themes'
+import type { AuthUser } from '../services/authApi'
 import type { AppView, HubTabId } from '../types/anime'
 import { BrandLogo } from './BrandLogo'
+
+function GoogleMark() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" className="shrink-0">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.93-2.9l-3.88-3c-1.07.72-2.45 1.15-4.05 1.15-3.12 0-5.76-2.1-6.7-4.93H1.29v3.1A12 12 0 0 0 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.3 14.32a7.22 7.22 0 0 1 0-4.64v-3.1H1.29a12 12 0 0 0 0 10.84l4.01-3.1z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.58l4.01 3.1c.94-2.83 3.58-4.93 6.7-4.93z"
+      />
+    </svg>
+  )
+}
 
 interface NavbarProps {
   activeView: AppView
@@ -34,6 +58,8 @@ interface NavbarProps {
   snowEnabled: boolean
   onToggleSnow: () => void
   myListCount: number
+  authUser: AuthUser | null
+  onSignOut: () => void
 }
 
 const HOME_NAV_ITEMS = [
@@ -94,11 +120,14 @@ export const Navbar = memo(function Navbar({
   snowEnabled,
   onToggleSnow,
   myListCount,
+  authUser,
+  onSignOut,
 }: NavbarProps) {
   const drawerRef = useRef<HTMLDialogElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const sheetRef = useRef<HTMLElement>(null)
   const themePopoverRef = useRef<HTMLDivElement>(null)
+  const accountPopoverRef = useRef<HTMLDivElement>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [activeSection, setActiveSection] = useState('vitrin')
 
@@ -402,6 +431,89 @@ export const Navbar = memo(function Navbar({
                 {myListCount}
               </span>
             </button>
+
+            {authUser ? (
+              <>
+                <button
+                  type="button"
+                  popoverTarget="account-menu-popover"
+                  popoverTargetAction="toggle"
+                  className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-2 text-xs font-semibold text-white fluid-transition hover:border-rose-400/55 hover:bg-white/10 sm:pr-3"
+                  aria-label="Hesap menüsü"
+                >
+                  {authUser.picture ? (
+                    <img
+                      src={authUser.picture}
+                      alt=""
+                      width={22}
+                      height={22}
+                      referrerPolicy="no-referrer"
+                      className="h-5.5 w-5.5 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-5.5 w-5.5 items-center justify-center rounded-full bg-rose-600 text-[10px] font-bold text-white">
+                      {authUser.name.charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="hidden max-w-[92px] truncate sm:inline">
+                    {authUser.name.split(' ')[0]}
+                  </span>
+                </button>
+
+                <div
+                  ref={accountPopoverRef}
+                  id="account-menu-popover"
+                  popover="auto"
+                  className="theme-popover"
+                >
+                  <div className="flex items-center gap-2.5 border-b border-white/10 px-2 pb-2.5 pt-1">
+                    {authUser.picture ? (
+                      <img
+                        src={authUser.picture}
+                        alt=""
+                        width={32}
+                        height={32}
+                        referrerPolicy="no-referrer"
+                        className="h-8 w-8 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-rose-600 text-xs font-bold text-white">
+                        {authUser.name.charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-white">{authUser.name}</p>
+                      {authUser.email && (
+                        <p className="truncate text-[10px] text-slate-400">{authUser.email}</p>
+                      )}
+                    </div>
+                  </div>
+                  <p className="px-2 py-2 text-[10.5px] text-emerald-300/90">
+                    Liste ve bölüm takibin bulutla senkronlanıyor.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const pop = accountPopoverRef.current
+                      if (pop && pop.matches(':popover-open')) pop.hidePopover()
+                      onSignOut()
+                    }}
+                    className="w-full cursor-pointer rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-left text-xs font-semibold text-rose-200 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white"
+                  >
+                    Çıkış Yap
+                  </button>
+                </div>
+              </>
+            ) : (
+              <a
+                href="/api/auth/google"
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-2.5 text-xs font-semibold text-white fluid-transition hover:border-white/30 hover:bg-white/12 sm:px-3"
+                title="Google hesabınla giriş yap ve listeni bulutta sakla"
+              >
+                <GoogleMark />
+                <span className="hidden sm:inline">Giriş</span>
+              </a>
+            )}
           </div>
         </div>
       </header>
@@ -515,8 +627,53 @@ export const Navbar = memo(function Navbar({
               </div>
             </div>
 
-            {/* Drawer Footer: Quick Toggles (Snow + 16+ Filter + Quick Themes) */}
+            {/* Drawer Footer: Account + Quick Toggles */}
             <div className="border-t border-white/10 bg-black/35 px-3.5 py-3.5">
+              {authUser ? (
+                <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {authUser.picture ? (
+                      <img
+                        src={authUser.picture}
+                        alt=""
+                        width={26}
+                        height={26}
+                        referrerPolicy="no-referrer"
+                        className="h-6.5 w-6.5 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-full bg-rose-600 text-[10px] font-bold text-white">
+                        {authUser.name.charAt(0).toUpperCase()}
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-semibold text-white">
+                        {authUser.name}
+                      </p>
+                      <p className="truncate text-[10px] text-emerald-300/85">Bulut aktif</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeDrawerInstant()
+                      onSignOut()
+                    }}
+                    className="shrink-0 cursor-pointer rounded-lg border border-white/10 px-2 py-1 text-[10.5px] font-semibold text-slate-300 hover:border-rose-400/50 hover:text-white"
+                  >
+                    Çıkış
+                  </button>
+                </div>
+              ) : (
+                <a
+                  href="/api/auth/google"
+                  className="mb-3 flex h-9 w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] text-xs font-semibold text-white fluid-transition hover:border-white/30 hover:bg-white/12"
+                >
+                  <GoogleMark />
+                  <span>Google ile Giriş Yap</span>
+                </a>
+              )}
+
               <p className="mb-2 px-1 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
                 Hızlı Ayarlar
               </p>

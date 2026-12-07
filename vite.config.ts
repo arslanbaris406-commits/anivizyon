@@ -19,6 +19,11 @@ import { readJsonBody, sendJson } from './api/_lib/http.ts'
 import { fetchThemesServerSide } from './api/_lib/malThemes.ts'
 import { fetchMalStatsServerSide } from './api/_lib/malStats.ts'
 import { translateEnToTrServer } from './api/translate.ts'
+import authGoogleHandler from './api/auth/google.ts'
+import authGoogleCallbackHandler from './api/auth/google/callback.ts'
+import authMeHandler from './api/auth/me.ts'
+import authLogoutHandler from './api/auth/logout.ts'
+import userSyncHandler from './api/user/sync.ts'
 import statsHandler from './api/stats.ts'
 import {
   ALLOWED_IMAGE_HOSTS,
@@ -146,6 +151,31 @@ function createCommunityMiddleware() {
           `  </url>\n` +
           `</urlset>\n`,
       )
+      return
+    }
+
+    if (cleanPath === '/api/auth/google') {
+      authGoogleHandler(req, res)
+      return
+    }
+
+    if (cleanPath === '/api/auth/google/callback') {
+      await authGoogleCallbackHandler(req, res)
+      return
+    }
+
+    if (cleanPath === '/api/auth/me') {
+      authMeHandler(req, res)
+      return
+    }
+
+    if (cleanPath === '/api/auth/logout') {
+      authLogoutHandler(req, res)
+      return
+    }
+
+    if (cleanPath === '/api/user/sync') {
+      await userSyncHandler(req, res)
       return
     }
 

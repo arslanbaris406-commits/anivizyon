@@ -26,6 +26,13 @@ import {
   prefetchPopularCatalog,
 } from './services/anilist'
 import {
+  fetchAuthMe,
+  fetchCloudUserData,
+  logoutGoogleSession,
+  saveCloudUserData,
+  type AuthUser,
+} from './services/authApi'
+import {
   deleteSharedComment,
   fetchSharedCommunity,
   getOrCreateVoterToken,
@@ -246,6 +253,9 @@ export function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [selectedAnime, setSelectedAnime] = useState<AnimeItem | null>(null)
   const [modalWarmed, setModalWarmed] = useState(false)
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null)
+  const cloudHydratedRef = useRef(false)
+  const skipNextCloudPushRef = useRef(false)
 
   // Warm-preload AnimeDetailModal chunk right after initial paint so first click opens in 1 frame
   useEffect(() => {
@@ -286,13 +296,121 @@ export function App() {
 
   const lastSnapshotJsonRef = useRef<string>('')
   const myListRef = useRef<AnimeItem[]>(myList)
+  const watchProgressRef = useRef<Record<number, WatchProgressEntry>>(watchProgress)
   useEffect(() => {
     myListRef.current = myList
   }, [myList])
+  useEffect(() => {
+    watchProgressRef.current = watchProgress
+  }, [watchProgress])
 
   const showToast = useCallback((message: string) => {
     setToastMsg(message)
   }, [])
+
+  // Handle Google OAuth return status + hydrate signed-in user & cloud list sync
+  useEffect(() => {
+    let active = true
+    const params = new URLSearchParams(window.location.search)
+    const authStatus = params.get('auth')
+    if (authStatus) {
+      params.delete('auth')
+      const nextUrl =
+        window.location.pathname +
+        (params.toString() ? `?${params.toString()}` : '') +
+        window.location.hash
+      window.history.replaceState({}, '', nextUrl)
+
+      if (authStatus === 'ok') {
+        showToast('Google hesabınla giriş yapıldı!')
+      } else if (authStatus === 'unconfigured') {
+        showToast('Google giriş anahtarları henüz Vercel ortam değişkenlerine eklenmemiş.')
+      } else if (authStatus === 'error') {
+        showToast('Google girişi tamamlanamadı, tekrar dene.')
+      }
+    }
+
+    void fetchAuthMe().then(async (me) => {
+      if (!active) return
+      setAuthUser(me.user)
+      if (!me.user) {
+        cloudHydratedRef.current = false
+        return
+      }
+
+      const cloud = await fetchCloudUserData()
+      if (!active) return
+      const localList = myListRef.current
+      const localProg = watchProgressRef.current
+
+      if (cloud && (cloud.myList.length > 0 || Object.keys(cloud.watchProgress).length > 0)) {
+        const mergedMap = new Map<number, AnimeItem>()
+        for (const raw of cloud.myList) {
+          const hydrated = hydrateCompactPollAnime(raw)
+          if (hydrated) mergedMap.set(hydrated.id, hydrated)
+        }
+        let hadLocalExtras = false
+        for (const localItem of localList) {
+          if (!mergedMap.has(localItem.id) && mergedMap.size < 30) {
+            mergedMap.set(localItem.id, localItem)
+            hadLocalExtras = true
+          }
+        }
+        const mergedList = Array.from(mergedMap.values()).slice(0, 30)
+
+        const mergedProg: Record<number, WatchProgressEntry> = { ...localProg }
+        for (const [idStr, entry] of Object.entries(cloud.watchProgress ?? {})) {
+          const numId = Number(idStr)
+          const prev = mergedProg[numId]
+          if (!prev || entry.updatedAt >= prev.updatedAt) {
+            mergedProg[numId] = entry
+          } else {
+            hadLocalExtras = true
+          }
+        }
+
+        skipNextCloudPushRef.current = !hadLocalExtras
+        cloudHydratedRef.current = true
+        setMyList(mergedList)
+        setWatchProgress(mergedProg)
+        if (hadLocalExtras) {
+          void saveCloudUserData(mergedList, mergedProg)
+        }
+      } else {
+        cloudHydratedRef.current = true
+        if (localList.length > 0 || Object.keys(localProg).length > 0) {
+          void saveCloudUserData(localList, localProg)
+        }
+      }
+    })
+
+    return () => {
+      active = false
+    }
+  }, [showToast])
+
+  // Debounced cloud sync whenever signed-in user updates their list or episode progress
+  useEffect(() => {
+    if (!authUser || !cloudHydratedRef.current) return
+    if (skipNextCloudPushRef.current) {
+      skipNextCloudPushRef.current = false
+      return
+    }
+    const timer = window.setTimeout(() => {
+      void saveCloudUserData(myList, watchProgress)
+    }, 850)
+    return () => window.clearTimeout(timer)
+  }, [authUser, myList, watchProgress])
+
+  const handleSignOut = useCallback(() => {
+    void logoutGoogleSession().then((ok) => {
+      if (ok) {
+        cloudHydratedRef.current = false
+        setAuthUser(null)
+        showToast('Hesabından çıkış yapıldı.')
+      }
+    })
+  }, [showToast])
 
   const applySharedSnapshot = useCallback(
     (snapshot: SharedCommunitySnapshot | null) => {
@@ -913,6 +1031,8 @@ export function App() {
         snowEnabled={snowEnabled}
         onToggleSnow={handleToggleSnow}
         myListCount={myList.length}
+        authUser={authUser}
+        onSignOut={handleSignOut}
       />
 
       <main id="main-content" className="relative">
@@ -1047,6 +1167,7 @@ export function App() {
           <AnimeDetailModal
             anime={selectedAnime}
             voterToken={voterToken}
+            defaultAuthorName={authUser?.name}
             isInMyList={selectedAnime ? myListIds.has(selectedAnime.id) : false}
             toastMsg={toastMsg}
             comments={comments}

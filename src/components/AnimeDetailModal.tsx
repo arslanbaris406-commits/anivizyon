@@ -58,6 +58,7 @@ import {
 interface AnimeDetailModalProps {
   anime: AnimeItem | null
   voterToken: string
+  defaultAuthorName?: string
   isInMyList: boolean
   toastMsg: string | null
   comments: CommunityComment[]
@@ -94,6 +95,7 @@ function formatCompactCount(num: number): string {
 export function AnimeDetailModal({
   anime,
   voterToken,
+  defaultAuthorName,
   isInMyList,
   toastMsg,
   comments,
@@ -131,7 +133,13 @@ export function AnimeDetailModal({
     text: string
   } | null>(null)
   const [trailerAnimeId, setTrailerAnimeId] = useState<number | null>(null)
-  const [authorName, setAuthorName] = useState('')
+  const [authorName, setAuthorName] = useState(defaultAuthorName ?? '')
+
+  useEffect(() => {
+    if (defaultAuthorName && !authorName) {
+      setAuthorName(defaultAuthorName)
+    }
+  }, [defaultAuthorName, authorName])
   const [commentText, setCommentText] = useState('')
   const [selectedVibe, setSelectedVibe] = useState<VibeTagId>('hikaye')
   const [isSpoiler, setIsSpoiler] = useState(false)
