@@ -437,10 +437,10 @@ h4,
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-/* Clickable card stretched-link pattern per modern-web-guidance card guide */
+/* Clickable card stretched-link pattern + strict CSS paint containment for low-end GPU smoothness */
 .anime-card {
   position: relative;
-  contain: layout style;
+  contain: layout style paint;
 }
 
 .anime-card .card-link::after {
@@ -779,7 +779,6 @@ dialog.anime-dialog::backdrop {
 
 dialog.anime-dialog[open]:where(:not([data-closing])) {
   opacity: 1;
-  will-change: transform, opacity;
 
   @starting-style {
     opacity: 0;
@@ -837,9 +836,14 @@ input[type="search"]::-webkit-search-cancel-button {
   appearance: none;
 }
 
-/* Isolate section layout/style without mid-scroll height jumps on mobile/desktop */
+/* Isolate section layout/style and skip off-screen below-the-fold rendering via content-visibility */
 .deferred-section {
   contain: layout style;
+}
+
+.cv-section {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 42rem;
 }
 
 /* Instant SPA View State Caching (faster-spa-view-transitions)

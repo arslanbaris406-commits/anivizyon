@@ -37,7 +37,6 @@ import type {
   WatchProgressEntry,
   WatchStatus,
 } from '../types/anime'
-import { exportTop10RankingPng } from '../utils/exportTop10Poster'
 import { CastAndOstPanel } from './CastAndOstPanel'
 import { ExploreToolsPanel } from './ExploreToolsPanel'
 import { ScheduleBoard } from './ScheduleBoard'
@@ -509,6 +508,7 @@ export const DiscoveryHub = memo(function DiscoveryHub({
     if (myList.length === 0 || exportingPng) return
     setExportingPng(true)
     try {
+      const { exportTop10RankingPng } = await import('../utils/exportTop10Poster')
       const ok = await exportTop10RankingPng(myList, undefined, siteTheme)
       if (ok) {
         onNotify(`Top ${Math.min(10, myList.length)} PNG afişin indirildi!`)

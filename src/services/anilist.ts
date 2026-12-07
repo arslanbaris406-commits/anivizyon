@@ -1,5 +1,8 @@
-import { FALLBACK_SEASONAL_ANIME, FALLBACK_THEME_LISTS } from '../data/fallbackAnime'
 import { getCurrentAnimeSeason, translateGenre } from '../data/turkishTaxonomy'
+
+async function loadFallbackData() {
+  return import('../data/fallbackAnime')
+}
 import type {
   AnimeCastAndMusic,
   AnimeCharacterEntry,
@@ -1148,11 +1151,13 @@ export async function fetchSeasonalAiring(): Promise<DataResult<AnimeItem[]>> {
     )
     const mapped = data.Page.media.map((r) => mapRawMedia(r, false))
     indexAnimeItems(mapped)
-    return {
-      items: mapped.length > 0 ? mapped : FALLBACK_SEASONAL_ANIME,
-      source: mapped.length > 0 ? 'anilist' : 'fallback',
+    if (mapped.length > 0) {
+      return { items: mapped, source: 'anilist' }
     }
+    const { FALLBACK_SEASONAL_ANIME } = await loadFallbackData()
+    return { items: FALLBACK_SEASONAL_ANIME, source: 'fallback' }
   } catch {
+    const { FALLBACK_SEASONAL_ANIME } = await loadFallbackData()
     return { items: FALLBACK_SEASONAL_ANIME, source: 'fallback' }
   }
 }
@@ -1250,11 +1255,13 @@ export async function fetchThemeTopList(
       themeId === 'sezon' ? items : deduplicateMainSeriesFast(items)
     indexAnimeItems(deduped)
 
-    return {
-      items: deduped.length > 0 ? deduped.slice(0, 20) : FALLBACK_THEME_LISTS[themeId],
-      source: deduped.length > 0 ? 'anilist' : 'fallback',
+    if (deduped.length > 0) {
+      return { items: deduped.slice(0, 20), source: 'anilist' }
     }
+    const { FALLBACK_THEME_LISTS } = await loadFallbackData()
+    return { items: FALLBACK_THEME_LISTS[themeId], source: 'fallback' }
   } catch {
+    const { FALLBACK_THEME_LISTS } = await loadFallbackData()
     return { items: FALLBACK_THEME_LISTS[themeId], source: 'fallback' }
   }
 }
@@ -1548,6 +1555,7 @@ export async function fetchWeeklyAiringSchedule(
     entries.sort((a, b) => a.airingAt - b.airingAt || b.anime.popularity - a.anime.popularity)
     return { items: entries, source: 'anilist' }
   } catch {
+    const { FALLBACK_SEASONAL_ANIME } = await loadFallbackData()
     const fallbackPool = [
       ...Array.from(knownAnimeIndex.values()),
       ...FALLBACK_SEASONAL_ANIME,

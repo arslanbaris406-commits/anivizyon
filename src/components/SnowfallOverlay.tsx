@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react'
+import { isLowEndOrConstrainedDevice } from '../utils/webPlatform'
 
 interface SnowfallOverlayProps {
   enabled: boolean
+  paused?: boolean
 }
 
 interface Flake {
@@ -44,7 +46,7 @@ function createSoftFlakeSprite(radius: number, softHalo: boolean): HTMLCanvasEle
   return off
 }
 
-export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
+export function SnowfallOverlay({ enabled, paused: externalPaused = false }: SnowfallOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -55,11 +57,12 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     if (!ctx) return
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const lowEnd = isLowEndOrConstrainedDevice()
 
     let width = window.innerWidth
     let height = window.innerHeight
     let rafId = 0
-    let paused = document.hidden
+    let paused = document.hidden || externalPaused
 
     // Pre-rendered depth sprites: tiny crisp distant, medium soft mid, gentle bokeh foreground
     const sprites: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] = [
@@ -71,7 +74,8 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     const resize = () => {
       width = window.innerWidth
       height = window.innerHeight
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      // Cap DPR at 1.25 (61% fewer canvas pixels on Retina/HiDPI displays, identical soft snow look)
+      const dpr = Math.min(window.devicePixelRatio || 1, lowEnd ? 1 : 1.25)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
       canvas.style.width = `${width}px`
@@ -81,8 +85,14 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
 
     resize()
 
-    // Slightly richer density & gentler visibility that stands out cleanly without eye strain
-    const flakeCount = width < 768 ? 60 : 104
+    // Adaptive density: smooth 60fps even on low-end CPUs while staying clearly visible
+    const flakeCount = lowEnd
+      ? width < 768
+        ? 36
+        : 64
+      : width < 768
+        ? 56
+        : 98
     const flakes: Flake[] = Array.from({ length: flakeCount }, (_, idx) => {
       const r = idx / flakeCount
       const layer: 0 | 1 | 2 = r < 0.5 ? 0 : r < 0.85 ? 1 : 2
@@ -195,7 +205,7 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     }
 
     const onVisibilityChange = () => {
-      paused = document.hidden
+      paused = document.hidden || externalPaused
       if (paused) stop()
       else start()
     }
@@ -210,7 +220,7 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
       window.removeEventListener('resize', resize)
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
-  }, [enabled])
+  }, [enabled, externalPaused])
 
   if (!enabled) return null
 

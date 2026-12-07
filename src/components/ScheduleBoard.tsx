@@ -111,7 +111,10 @@ export const ScheduleBoard = memo(function ScheduleBoard({
     return map
   }, [entries, onlyMyList, myListIds])
 
-  const dayEntries = entriesByDay[selectedDay] ?? []
+  const dayEntries = useMemo(
+    () => entriesByDay[selectedDay] ?? [],
+    [entriesByDay, selectedDay],
+  )
   const activeDayMeta = WEEKDAYS.find((d) => d.iso === selectedDay) ?? WEEKDAYS[0]
 
   // Warm cover & banner images for the active day so thumbnails and modal headers open instantly

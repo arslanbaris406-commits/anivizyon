@@ -42,15 +42,39 @@ export const SearchExplorer = memo(function SearchExplorer({
   const [query, setQuery] = useState('')
   const [selectedGenre, setSelectedGenre] = useState('')
   const [catalogTick, setCatalogTick] = useState(0)
+  const [isActivated, setIsActivated] = useState(false)
   const [remoteState, setRemoteState] = useState<{
     key: string
     items: AnimeItem[]
   } | null>(null)
   const [fetchingKey, setFetchingKey] = useState<string | null>(null)
+  const sectionRef = useRef<HTMLElement>(null)
   const abortRef = useRef<AbortController | null>(null)
 
-  // Warm the 200-anime popular local catalog immediately so letter-by-letter typing is 0ms instant
+  // Defer SearchExplorer network fetches until user scrolls near #kesfet (eliminates 5 startup GraphQL requests!)
   useEffect(() => {
+    if (isActivated) return
+    const el = sectionRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsActivated(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setIsActivated(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '380px 0px' },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isActivated])
+
+  // Warm the 200-anime popular local catalog once the section is approached
+  useEffect(() => {
+    if (!isActivated) return
     let active = true
     void prefetchPopularCatalog().then(() => {
       if (active) setCatalogTick((t) => t + 1)
@@ -58,7 +82,7 @@ export const SearchExplorer = memo(function SearchExplorer({
     return () => {
       active = false
     }
-  }, [])
+  }, [isActivated])
 
   const searchKey = `${query.trim().toLowerCase()}__${selectedGenre}`
   const instantResults = useMemo(() => {
@@ -67,6 +91,7 @@ export const SearchExplorer = memo(function SearchExplorer({
   }, [query, selectedGenre, catalogTick])
 
   useEffect(() => {
+    if (!isActivated && !query.trim() && !selectedGenre) return
     abortRef.current?.abort()
     const controller = new AbortController()
     abortRef.current = controller
@@ -93,7 +118,7 @@ export const SearchExplorer = memo(function SearchExplorer({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [query, selectedGenre, searchKey])
+  }, [isActivated, query, selectedGenre, searchKey])
 
   const remoteSettled = remoteState !== null && remoteState.key === searchKey
   const isWaitingForRemote = !remoteSettled || fetchingKey === searchKey
@@ -136,8 +161,9 @@ export const SearchExplorer = memo(function SearchExplorer({
 
   return (
     <section
+      ref={sectionRef}
       id="kesfet"
-      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-20 px-4 py-9 sm:py-12 md:py-14"
+      className="cv-section deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-20 px-4 py-9 sm:py-12 md:py-14"
     >
       <RevealOnScroll>
         <div className="mb-5">

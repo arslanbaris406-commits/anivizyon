@@ -8,22 +8,17 @@ import {
   useState,
 } from 'react'
 import { Check } from './components/icons'
-import { CommunityHub } from './components/CommunityHub'
 import { Footer } from './components/Footer'
 import { HeroShowcase } from './components/HeroShowcase'
 import { Navbar } from './components/Navbar'
-import { SearchExplorer } from './components/SearchExplorer'
 import { SeasonalGrid } from './components/SeasonalGrid'
 import { SnowfallOverlay } from './components/SnowfallOverlay'
-import { ThemeTop10Section } from './components/ThemeTop10Section'
-import { INITIAL_COMMENTS } from './data/fallbackAnime'
 import { getSiteThemeMeta, type SiteThemeId } from './data/themes'
 import { getDisplayTitle } from './data/turkishTaxonomy'
 import {
   fetchAnimeDetailById,
   fetchSeasonalAiring,
   fetchThemeTopList,
-  prefetchPopularCatalog,
 } from './services/anilist'
 import {
   fetchAuthMe,
@@ -53,12 +48,23 @@ import type {
   WatchProgressEntry,
   WatchStatus,
 } from './types/anime'
+import { isSlowNetwork } from './utils/webPlatform'
 
 const loadAnimeDetailModal = () => import('./components/AnimeDetailModal')
 const AnimeDetailModal = lazy(loadAnimeDetailModal)
 const loadDiscoveryHub = () => import('./components/DiscoveryHub')
 const DiscoveryHub = lazy(loadDiscoveryHub)
+const ThemeTop10Section = lazy(() =>
+  import('./components/ThemeTop10Section').then((m) => ({ default: m.ThemeTop10Section })),
+)
+const CommunityHub = lazy(() =>
+  import('./components/CommunityHub').then((m) => ({ default: m.CommunityHub })),
+)
+const SearchExplorer = lazy(() =>
+  import('./components/SearchExplorer').then((m) => ({ default: m.SearchExplorer })),
+)
 const EMPTY_ANIME_LIST: AnimeItem[] = []
+const EMPTY_COMMENTS: CommunityComment[] = []
 
 const STORAGE_KEYS = {
   theme: 'anivizyon_theme_v2',
@@ -171,6 +177,61 @@ function scrollToExactHomeSection(sectionId: string): void {
   }
 }
 
+function NearViewportMount({
+  id,
+  minHeightClass,
+  forceMount,
+  children,
+}: {
+  id: string
+  minHeightClass: string
+  forceMount: boolean
+  children: React.ReactNode
+}) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const [mounted, setMounted] = useState(forceMount)
+  const isMounted = mounted || forceMount
+
+  useEffect(() => {
+    if (isMounted) return
+    const el = hostRef.current
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setMounted(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '420px 0px' },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isMounted])
+
+  if (isMounted) {
+    return (
+      <Suspense
+        fallback={
+          <section id={id} className={`cv-section mx-auto ${minHeightClass} max-w-6xl px-4 py-10`} />
+        }
+      >
+        {children}
+      </Suspense>
+    )
+  }
+
+  return (
+    <div
+      ref={hostRef}
+      id={id}
+      className={`cv-section mx-auto ${minHeightClass} max-w-6xl px-4 py-10`}
+    />
+  )
+}
+
 export function App() {
   const [voterToken] = useState<string>(() => getOrCreateVoterToken())
   const [serverSessionKey, setServerSessionKey] = useState<string | null>(null)
@@ -241,7 +302,7 @@ export function App() {
     readStorage(STORAGE_KEYS.votes, {}),
   )
   const [comments, setComments] = useState<CommunityComment[]>(() =>
-    readStorage(STORAGE_KEYS.comments, INITIAL_COMMENTS),
+    readStorage(STORAGE_KEYS.comments, EMPTY_COMMENTS),
   )
   const [vibeCounts, setVibeCounts] = useState<
     Record<number, Partial<Record<VibeTagId, number>>>
@@ -253,6 +314,7 @@ export function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null)
   const [selectedAnime, setSelectedAnime] = useState<AnimeItem | null>(null)
   const [modalWarmed, setModalWarmed] = useState(false)
+  const [belowFoldForced, setBelowFoldForced] = useState(false)
   const [authUser, setAuthUser] = useState<AuthUser | null>(null)
   const cloudHydratedRef = useRef(false)
   const skipNextCloudPushRef = useRef(false)
@@ -480,8 +542,8 @@ export function App() {
     [serverSessionKey, voterToken, showToast],
   )
 
+  // Defer non-critical community sync & visit beacon slightly so Hero LCP + seasonal API get 100% startup bandwidth
   useEffect(() => {
-    void reportUniqueVisitOncePerDay()
     let active = true
     const syncCommunity = async (background = false) => {
       const snapshot = await fetchSharedCommunity(background)
@@ -489,37 +551,41 @@ export function App() {
         applySharedSnapshot(snapshot)
       }
     }
-    void syncCommunity(false)
+    const initTimer = window.setTimeout(() => {
+      if (!active) return
+      void reportUniqueVisitOncePerDay()
+      void syncCommunity(false)
+    }, 350)
     const timer = window.setInterval(() => {
       if (!document.hidden) {
         void syncCommunity(true)
       }
-    }, 25_000)
+    }, 35_000)
     const onFocus = () => {
       void syncCommunity(true)
     }
     window.addEventListener('focus', onFocus)
     return () => {
       active = false
+      window.clearTimeout(initTimer)
       window.clearInterval(timer)
       window.removeEventListener('focus', onFocus)
     }
   }, [applySharedSnapshot])
 
-  // Idle background prefetch of popular catalog + modal & hub JS chunks so clicks feel instant
+  // Network-aware idle prefetch: skip heavy chunks on slow connections (2g/3g/Save-Data)
   useEffect(() => {
+    if (isSlowNetwork()) return
     const startPrefetch = () => {
-      void prefetchPopularCatalog()
       void loadAnimeDetailModal()
-      void loadDiscoveryHub()
     }
     const ric = globalThis.requestIdleCallback
     const cic = globalThis.cancelIdleCallback
     if (typeof ric === 'function' && typeof cic === 'function') {
-      const idleId = ric(startPrefetch, { timeout: 2000 })
+      const idleId = ric(startPrefetch, { timeout: 2500 })
       return () => cic(idleId)
     }
-    const timer = globalThis.setTimeout(startPrefetch, 900)
+    const timer = globalThis.setTimeout(startPrefetch, 1400)
     return () => globalThis.clearTimeout(timer)
   }, [])
 
@@ -607,6 +673,10 @@ export function App() {
       if (!active) return
       setSeasonalItems(result.items)
       setSeasonalLoading(false)
+      // Reuse already-fetched seasonal items for the default 'sezon' Top10 tab (eliminates duplicate startup API call!)
+      if (result.items.length > 0) {
+        setThemeCache((prev) => (prev.sezon ? prev : { ...prev, sezon: result.items }))
+      }
     })
     return () => {
       active = false
@@ -615,6 +685,8 @@ export function App() {
 
   useEffect(() => {
     if (themeCache[activeTheme]) return
+    // Wait for primary seasonal fetch instead of firing a duplicate 'sezon' GraphQL request on startup
+    if (activeTheme === 'sezon' && seasonalLoading) return
     let active = true
     void fetchThemeTopList(activeTheme).then((result) => {
       if (!active) return
@@ -623,7 +695,7 @@ export function App() {
     return () => {
       active = false
     }
-  }, [activeTheme, themeCache])
+  }, [activeTheme, themeCache, seasonalLoading])
 
   const themeLoading = !themeCache[activeTheme]
   const myListIds = useMemo(
@@ -860,6 +932,9 @@ export function App() {
   }, [])
 
   const handleNavigateHomeSection = useCallback((sectionId: string) => {
+    if (sectionId === 'top10' || sectionId === 'topluluk' || sectionId === 'kesfet') {
+      setBelowFoldForced(true)
+    }
     if (activeView !== 'home') {
       pendingScrollSectionRef.current = sectionId
       setActiveView('home')
@@ -1017,7 +1092,7 @@ export function App() {
       </a>
 
       <div className="ambient-canvas" aria-hidden="true" />
-      <SnowfallOverlay enabled={snowEnabled} />
+      <SnowfallOverlay enabled={snowEnabled} paused={Boolean(selectedAnime)} />
 
       <Navbar
         activeView={activeView}
@@ -1064,43 +1139,49 @@ export function App() {
             onToggleMyList={handleToggleMyList}
           />
 
-          <ThemeTop10Section
-            activeTheme={activeTheme}
-            onSelectTheme={setActiveTheme}
-            items={themeCache[activeTheme] ?? EMPTY_ANIME_LIST}
-            loading={themeLoading}
-            safeMode={safeMode}
-            onToggleSafeMode={handleToggleSafeMode}
-            myListIds={myListIds}
-            onOpenDetail={setSelectedAnime}
-            onPrefetchDetail={handlePrefetchAnime}
-            onToggleMyList={handleToggleMyList}
-          />
+          <NearViewportMount id="top10" minHeightClass="min-h-[640px]" forceMount={belowFoldForced}>
+            <ThemeTop10Section
+              activeTheme={activeTheme}
+              onSelectTheme={setActiveTheme}
+              items={themeCache[activeTheme] ?? EMPTY_ANIME_LIST}
+              loading={themeLoading}
+              safeMode={safeMode}
+              onToggleSafeMode={handleToggleSafeMode}
+              myListIds={myListIds}
+              onOpenDetail={setSelectedAnime}
+              onPrefetchDetail={handlePrefetchAnime}
+              onToggleMyList={handleToggleMyList}
+            />
+          </NearViewportMount>
 
-          <CommunityHub
-            siteTheme={siteTheme}
-            pollCandidates={pollCandidates}
-            userVotes={userVotes}
-            lastVotedAnimeId={lastVotedAnimeId}
-            onToggleVote={handleToggleVote}
-            myList={myList}
-            onMoveMyList={handleMoveMyList}
-            onReorderMyList={handleReorderMyList}
-            onRemoveFromMyList={handleRemoveFromMyList}
-            onAddQuickAnime={handleToggleMyList}
-            quickSuggestions={quickSuggestions}
-            onOpenDetail={setSelectedAnime}
-            onPrefetchDetail={handlePrefetchAnime}
-            onNotify={showToast}
-          />
+          <NearViewportMount id="topluluk" minHeightClass="min-h-[680px]" forceMount={belowFoldForced}>
+            <CommunityHub
+              siteTheme={siteTheme}
+              pollCandidates={pollCandidates}
+              userVotes={userVotes}
+              lastVotedAnimeId={lastVotedAnimeId}
+              onToggleVote={handleToggleVote}
+              myList={myList}
+              onMoveMyList={handleMoveMyList}
+              onReorderMyList={handleReorderMyList}
+              onRemoveFromMyList={handleRemoveFromMyList}
+              onAddQuickAnime={handleToggleMyList}
+              quickSuggestions={quickSuggestions}
+              onOpenDetail={setSelectedAnime}
+              onPrefetchDetail={handlePrefetchAnime}
+              onNotify={showToast}
+            />
+          </NearViewportMount>
 
-          <SearchExplorer
-            safeMode={safeMode}
-            myListIds={myListIds}
-            onOpenDetail={setSelectedAnime}
-            onPrefetchDetail={handlePrefetchAnime}
-            onToggleMyList={handleToggleMyList}
-          />
+          <NearViewportMount id="kesfet" minHeightClass="min-h-[560px]" forceMount={belowFoldForced}>
+            <SearchExplorer
+              safeMode={safeMode}
+              myListIds={myListIds}
+              onOpenDetail={setSelectedAnime}
+              onPrefetchDetail={handlePrefetchAnime}
+              onToggleMyList={handleToggleMyList}
+            />
+          </NearViewportMount>
         </div>
 
         {hubMounted && (

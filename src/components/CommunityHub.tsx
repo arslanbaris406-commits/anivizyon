@@ -27,7 +27,6 @@ import type { SiteThemeId } from '../data/themes'
 import { getDisplayTitle, getPosterPlaceholderSvg, translateGenre } from '../data/turkishTaxonomy'
 import { searchAniListAnime, searchLocalIndexInstant } from '../services/anilist'
 import type { AnimeItem } from '../types/anime'
-import { exportTop10RankingPng } from '../utils/exportTop10Poster'
 import { isImeComposing } from '../utils/webPlatform'
 import { RevealOnScroll } from './RevealOnScroll'
 
@@ -496,6 +495,7 @@ export const CommunityHub = memo(function CommunityHub({
     if (top10List.length === 0 || exportingPng) return
     setExportingPng(true)
     try {
+      const { exportTop10RankingPng } = await import('../utils/exportTop10Poster')
       const ok = await exportTop10RankingPng(top10List, listTitle, siteTheme)
       if (ok) {
         setStatusMessage(`Top ${top10List.length} PNG afişin indirildi!`)
@@ -533,7 +533,7 @@ export const CommunityHub = memo(function CommunityHub({
   return (
     <section
       id="topluluk"
-      className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-20 px-4 py-9 sm:py-12 md:py-14"
+      className="cv-section deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-20 px-4 py-9 sm:py-12 md:py-14"
     >
       <RevealOnScroll>
         <div className="mb-7">

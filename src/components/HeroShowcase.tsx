@@ -19,6 +19,7 @@ import {
 } from '../data/turkishTaxonomy'
 import { useCountdown } from '../hooks/useCountdown'
 import type { AnimeItem } from '../types/anime'
+import { isSlowNetwork } from '../utils/webPlatform'
 
 interface HeroShowcaseProps {
   isActive?: boolean
@@ -56,6 +57,7 @@ function UpcomingChip({
         width={32}
         height={44}
         loading="lazy"
+        fetchPriority="low"
         decoding="async"
         className="h-11 w-8 shrink-0 rounded object-cover"
       />
@@ -129,16 +131,20 @@ export const HeroShowcase = memo(function HeroShowcase({
     }
   }, [isActive])
 
-  // Preload all 5 spotlight banner & cover images once so transitions never stall
+  // Defer preloading secondary spotlight slides (#2–#5) until after LCP settles (and skip on slow networks)
   useEffect(() => {
-    for (const slide of slides) {
-      const src = slide.bannerImage || slide.coverImage
-      if (src && /^https?:\/\//.test(src)) {
-        const img = new Image()
-        img.decoding = 'async'
-        img.src = src
+    if (slides.length <= 1 || isSlowNetwork()) return
+    const timer = window.setTimeout(() => {
+      for (const slide of slides.slice(1)) {
+        const src = slide.bannerImage || slide.coverImage
+        if (src && /^https?:\/\//.test(src)) {
+          const img = new Image()
+          img.decoding = 'async'
+          img.src = src
+        }
       }
-    }
+    }, 1800)
+    return () => window.clearTimeout(timer)
   }, [slides])
 
   // Reliable 6-second auto-advance synced 1:1 with progress bar; always resumes when returning to tab or Home
@@ -403,6 +409,8 @@ export const HeroShowcase = memo(function HeroShowcase({
                         alt=""
                         width={28}
                         height={38}
+                        loading={selected ? 'eager' : 'lazy'}
+                        fetchPriority={selected ? undefined : 'low'}
                         decoding="async"
                         className="h-9 w-7 rounded object-cover"
                       />
