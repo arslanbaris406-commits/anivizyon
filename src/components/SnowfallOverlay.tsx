@@ -28,14 +28,14 @@ function createSoftFlakeSprite(radius: number, softHalo: boolean): HTMLCanvasEle
 
   const grad = octx.createRadialGradient(pad, pad, 0, pad, pad, pad)
   if (softHalo) {
-    grad.addColorStop(0, 'rgba(255, 255, 255, 0.92)')
-    grad.addColorStop(0.28, 'rgba(235, 244, 255, 0.50)')
-    grad.addColorStop(0.62, 'rgba(215, 232, 255, 0.14)')
-    grad.addColorStop(1, 'rgba(215, 232, 255, 0)')
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)')
+    grad.addColorStop(0.32, 'rgba(238, 246, 255, 0.62)')
+    grad.addColorStop(0.66, 'rgba(218, 234, 255, 0.20)')
+    grad.addColorStop(1, 'rgba(218, 234, 255, 0)')
   } else {
-    grad.addColorStop(0, 'rgba(255, 255, 255, 0.92)')
-    grad.addColorStop(0.48, 'rgba(235, 244, 255, 0.42)')
-    grad.addColorStop(1, 'rgba(235, 244, 255, 0)')
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)')
+    grad.addColorStop(0.54, 'rgba(238, 246, 255, 0.54)')
+    grad.addColorStop(1, 'rgba(238, 246, 255, 0)')
   }
   octx.fillStyle = grad
   octx.beginPath()
@@ -81,23 +81,23 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
 
     resize()
 
-    // Slightly richer density while keeping opacity calm and eye-friendly
-    const flakeCount = width < 768 ? 44 : 74
+    // Slightly richer density & gentler visibility that stands out cleanly without eye strain
+    const flakeCount = width < 768 ? 60 : 104
     const flakes: Flake[] = Array.from({ length: flakeCount }, (_, idx) => {
       const r = idx / flakeCount
-      const layer: 0 | 1 | 2 = r < 0.52 ? 0 : r < 0.86 ? 1 : 2
+      const layer: 0 | 1 | 2 = r < 0.5 ? 0 : r < 0.85 ? 1 : 2
 
       if (layer === 0) {
         return {
           x: Math.random() * width,
           y: Math.random() * height,
-          size: 2.4 + Math.random() * 1.8,
+          size: 2.8 + Math.random() * 2.0,
           layer,
-          speedY: 0.24 + Math.random() * 0.24,
-          driftAmp: 0.12 + Math.random() * 0.14,
+          speedY: 0.26 + Math.random() * 0.26,
+          driftAmp: 0.14 + Math.random() * 0.15,
           phase: Math.random() * Math.PI * 2,
           phaseSpeed: 0.007 + Math.random() * 0.005,
-          alpha: 0.16 + Math.random() * 0.14,
+          alpha: 0.26 + Math.random() * 0.18,
           twinklePhase: Math.random() * Math.PI * 2,
         }
       }
@@ -106,13 +106,13 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
         return {
           x: Math.random() * width,
           y: Math.random() * height,
-          size: 4.8 + Math.random() * 2.4,
+          size: 5.4 + Math.random() * 2.6,
           layer,
-          speedY: 0.42 + Math.random() * 0.3,
-          driftAmp: 0.22 + Math.random() * 0.2,
+          speedY: 0.44 + Math.random() * 0.32,
+          driftAmp: 0.24 + Math.random() * 0.22,
           phase: Math.random() * Math.PI * 2,
           phaseSpeed: 0.009 + Math.random() * 0.006,
-          alpha: 0.22 + Math.random() * 0.16,
+          alpha: 0.34 + Math.random() * 0.2,
           twinklePhase: Math.random() * Math.PI * 2,
         }
       }
@@ -120,13 +120,13 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
       return {
         x: Math.random() * width,
         y: Math.random() * height,
-        size: 8.2 + Math.random() * 3.2,
+        size: 8.8 + Math.random() * 3.4,
         layer,
-        speedY: 0.58 + Math.random() * 0.34,
-        driftAmp: 0.3 + Math.random() * 0.24,
+        speedY: 0.6 + Math.random() * 0.36,
+        driftAmp: 0.32 + Math.random() * 0.24,
         phase: Math.random() * Math.PI * 2,
         phaseSpeed: 0.011 + Math.random() * 0.006,
-        alpha: 0.11 + Math.random() * 0.11,
+        alpha: 0.18 + Math.random() * 0.14,
         twinklePhase: Math.random() * Math.PI * 2,
       }
     })

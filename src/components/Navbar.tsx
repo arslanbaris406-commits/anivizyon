@@ -39,7 +39,6 @@ interface NavbarProps {
 const HOME_NAV_ITEMS = [
   { id: 'vitrin', label: 'Vitrin', icon: Sparkle },
   { id: 'yayinda', label: 'Yayında', icon: FilmStrip },
-  { id: 'takvim', label: 'Yayın Takvimi', icon: CalendarDots },
   { id: 'top10', label: 'Top Listeler', icon: Crown },
   { id: 'topluluk', label: 'Topluluk & Oylama', icon: UsersThree },
   { id: 'kesfet', label: 'Keşfet & Ara', icon: Compass },
@@ -51,6 +50,12 @@ const HUB_NAV_ITEMS: Array<{
   sub: string
   icon: typeof CalendarDots
 }> = [
+  {
+    id: 'schedule',
+    label: 'Yayın Takvimi',
+    sub: 'Gün gün TSİ saatleri',
+    icon: CalendarDots,
+  },
   {
     id: 'picker',
     label: 'Ne İzlesem?',
@@ -271,7 +276,7 @@ export const Navbar = memo(function Navbar({
 
             <button
               type="button"
-              onClick={() => onNavigateHomeSection('takvim')}
+              onClick={() => onOpenHubTab('schedule')}
               className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-slate-200 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white lg:inline-flex"
             >
               <CalendarDots size={15} weight="light" className="text-rose-400" aria-hidden="true" />

@@ -89,76 +89,133 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
   const [lengthPreset, setLengthPreset] = useState<LengthPresetId>('any')
   const [finishedOnly, setFinishedOnly] = useState<boolean>(false)
   const [pickerPool, setPickerPool] = useState<MoodRecommendationItem[]>([])
-  const [pageOffset, setPageOffset] = useState<number>(0)
+  const [pageIndex, setPageIndex] = useState<number>(0)
   const [pickerLoading, setPickerLoading] = useState(false)
+  const [pagingNext, setPagingNext] = useState(false)
   const [hasMorePool, setHasMorePool] = useState(false)
 
   const batchIndexRef = useRef<number>(0)
-  const loadingMoreRef = useRef<boolean>(false)
+  const loadingMoreRef = useRef<Promise<number> | null>(null)
   const lastFilterKeyRef = useRef<string>('')
+  const pickerPoolRef = useRef<MoodRecommendationItem[]>([])
   const activeFilterKey = `${mood}_${lengthPreset}_${finishedOnly}`
 
-  const prefetchNextBatch = useCallback(async () => {
-    if (loadingMoreRef.current || !hasMorePool) return
+  useEffect(() => {
+    pickerPoolRef.current = pickerPool
+  }, [pickerPool])
+
+  const prefetchNextBatch = useCallback((): Promise<number> => {
+    if (loadingMoreRef.current) return loadingMoreRef.current
+    if (!hasMorePool) return Promise.resolve(pickerPoolRef.current.length)
+
     const targetFilterKey = activeFilterKey
     const nextBatch = batchIndexRef.current + 1
-    loadingMoreRef.current = true
-    try {
-      const res = await fetchMoodRecommendations(
-        mood,
-        lengthPreset,
-        70,
-        'any',
-        finishedOnly,
-        nextBatch,
-      )
-      if (lastFilterKeyRef.current !== targetFilterKey) return
-      batchIndexRef.current = nextBatch
-      setHasMorePool(res.hasMore)
-      if (res.items.length > 0) {
-        setPickerPool((prev) => {
-          const existingIds = new Set(prev.map((entry) => entry.anime.id))
+
+    const promise = (async () => {
+      try {
+        const res = await fetchMoodRecommendations(
+          mood,
+          lengthPreset,
+          70,
+          'any',
+          finishedOnly,
+          nextBatch,
+        )
+        if (lastFilterKeyRef.current !== targetFilterKey) {
+          return pickerPoolRef.current.length
+        }
+        batchIndexRef.current = nextBatch
+        setHasMorePool(res.hasMore)
+        if (res.items.length > 0) {
+          const existingIds = new Set(pickerPoolRef.current.map((entry) => entry.anime.id))
           const additions = res.items.filter((entry) => !existingIds.has(entry.anime.id))
-          return additions.length > 0 ? [...prev, ...additions] : prev
-        })
+          if (additions.length > 0) {
+            const nextPool = [...pickerPoolRef.current, ...additions]
+            pickerPoolRef.current = nextPool
+            setPickerPool(nextPool)
+            return nextPool.length
+          }
+        }
+        return pickerPoolRef.current.length
+      } finally {
+        loadingMoreRef.current = null
       }
-    } finally {
-      loadingMoreRef.current = false
-    }
+    })()
+
+    loadingMoreRef.current = promise
+    return promise
   }, [activeFilterKey, finishedOnly, hasMorePool, lengthPreset, mood])
 
-  const handleNextPage = useCallback(() => {
-    if (pickerPool.length <= PAGE_SIZE) return
-    const nextOffset = (pageOffset + PAGE_SIZE) % pickerPool.length
-    setPageOffset(nextOffset)
-    if (hasMorePool && nextOffset >= pickerPool.length - 16) {
-      void prefetchNextBatch()
+  const handleNextPage = useCallback(async () => {
+    if (pickerLoading || pagingNext) return
+    const currentPool = pickerPoolRef.current
+    if (currentPool.length <= PAGE_SIZE) return
+
+    const nextPage = pageIndex + 1
+    const nextStart = nextPage * PAGE_SIZE
+    const nextEnd = nextStart + PAGE_SIZE
+
+    // If next full page is already loaded, advance immediately with zero flash
+    if (nextEnd <= currentPool.length) {
+      setPageIndex(nextPage)
+      if (hasMorePool && currentPool.length - nextEnd <= PAGE_SIZE * 2) {
+        void prefetchNextBatch()
+      }
+      return
     }
-  }, [hasMorePool, pageOffset, pickerPool.length, prefetchNextBatch])
+
+    // If more batches exist on AniList, fetch first before advancing so old items never flash
+    if (hasMorePool) {
+      setPagingNext(true)
+      try {
+        const updatedLen = await prefetchNextBatch()
+        if (nextStart < updatedLen) {
+          setPageIndex(nextPage)
+        } else {
+          setPageIndex(0)
+        }
+      } finally {
+        setPagingNext(false)
+      }
+      return
+    }
+
+    // Only wrap to page 0 once the full pool is exhausted
+    if (nextStart < currentPool.length) {
+      setPageIndex(nextPage)
+    } else {
+      setPageIndex(0)
+    }
+  }, [hasMorePool, pageIndex, pagingNext, pickerLoading, prefetchNextBatch])
 
   const handlePrevPage = useCallback(() => {
-    if (pickerPool.length <= PAGE_SIZE) return
-    setPageOffset((prev) => (prev - PAGE_SIZE + pickerPool.length) % pickerPool.length)
+    const totalPages = Math.max(1, Math.ceil(pickerPool.length / PAGE_SIZE))
+    if (totalPages <= 1) return
+    setPageIndex((prev) => (prev - 1 + totalPages) % totalPages)
   }, [pickerPool.length])
 
   const handleRandomPage = useCallback(() => {
-    if (pickerPool.length <= PAGE_SIZE) return
-    const maxPages = Math.max(1, Math.floor(pickerPool.length / PAGE_SIZE))
-    const randomPage = Math.floor(Math.random() * maxPages)
-    let nextOffset = randomPage * PAGE_SIZE
-    if (nextOffset === pageOffset) {
-      nextOffset = (pageOffset + PAGE_SIZE) % pickerPool.length
+    const completePages = Math.floor(pickerPool.length / PAGE_SIZE)
+    if (completePages <= 1) return
+    let randomPage = Math.floor(Math.random() * completePages)
+    if (randomPage === pageIndex) {
+      randomPage = (pageIndex + 1) % completePages
     }
-    setPageOffset(nextOffset)
-  }, [pageOffset, pickerPool.length])
+    setPageIndex(randomPage)
+  }, [pageIndex, pickerPool.length])
 
   useEffect(() => {
     if (subMode !== 'mood') return
-    if (lastFilterKeyRef.current === activeFilterKey && pickerPool.length > 0) return
+    if (lastFilterKeyRef.current === activeFilterKey && pickerPoolRef.current.length > 0) {
+      return
+    }
     let active = true
 
     const initMood = async () => {
       setPickerLoading(true)
+      setPickerPool([])
+      pickerPoolRef.current = []
+      setPageIndex(0)
       try {
         const res = await fetchMoodRecommendations(
           mood,
@@ -171,8 +228,9 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
         if (!active) return
         lastFilterKeyRef.current = activeFilterKey
         batchIndexRef.current = 0
+        pickerPoolRef.current = res.items
         setPickerPool(res.items)
-        setPageOffset(0)
+        setPageIndex(0)
         setHasMorePool(res.hasMore)
       } finally {
         if (active) setPickerLoading(false)
@@ -183,18 +241,27 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
     return () => {
       active = false
     }
-  }, [subMode, activeFilterKey, mood, lengthPreset, finishedOnly, pickerPool.length])
+  }, [subMode, activeFilterKey, mood, lengthPreset, finishedOnly])
+
+  // Preload the next 4 poster images in the background so "Sonraki" renders instantly with zero image lag
+  useEffect(() => {
+    if (subMode !== 'mood' || pickerPool.length <= PAGE_SIZE) return
+    const nextStart = (pageIndex + 1) * PAGE_SIZE
+    const upcoming = pickerPool.slice(nextStart, nextStart + PAGE_SIZE)
+    for (const item of upcoming) {
+      if (item.anime.coverImage) {
+        const img = new Image()
+        img.src = item.anime.coverImage
+      }
+    }
+  }, [subMode, pickerPool, pageIndex])
 
   const visiblePicks = useMemo(() => {
     if (pickerPool.length === 0) return []
-    const count = Math.min(PAGE_SIZE, pickerPool.length)
-    const slice: Array<{ entry: MoodRecommendationItem; rank: number }> = []
-    for (let i = 0; i < count; i++) {
-      const idx = (pageOffset + i) % pickerPool.length
-      slice.push({ entry: pickerPool[idx], rank: idx + 1 })
-    }
-    return slice
-  }, [pickerPool, pageOffset])
+    const start = pageIndex * PAGE_SIZE
+    const slice = pickerPool.slice(start, start + PAGE_SIZE)
+    return slice.map((entry, idx) => ({ entry, rank: start + idx + 1 }))
+  }, [pickerPool, pageIndex])
 
   // Mode 2: Similar to Watched
   const [similarQuery, setSimilarQuery] = useState('')
@@ -429,11 +496,11 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
                 </button>
                 <button
                   type="button"
-                  disabled={pickerLoading || pickerPool.length <= PAGE_SIZE}
-                  onClick={handleNextPage}
+                  disabled={pickerLoading || pagingNext || pickerPool.length <= PAGE_SIZE}
+                  onClick={() => void handleNextPage()}
                   className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white fluid-transition hover:bg-rose-500 active:scale-[0.98] disabled:opacity-35"
                 >
-                  <span>Sonraki</span>
+                  <span>{pagingNext ? 'Yükleniyor...' : 'Sonraki'}</span>
                   <CaretRight size={13} weight="bold" aria-hidden="true" />
                 </button>
               </div>
@@ -469,7 +536,7 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
             </div>
           ) : (
             <div
-              key={`${activeFilterKey}-${pageOffset}`}
+              key={`${activeFilterKey}-${pageIndex}`}
               className="stagger-grid grid grid-cols-2 gap-4 sm:gap-5 md:grid-cols-4"
             >
               {visiblePicks.map(({ entry }) => {
@@ -486,9 +553,9 @@ export const WhatToWatchPanel = memo(function WhatToWatchPanel({
                   >
                     <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-slate-900">
                       <img
+                        key={anime.coverImage}
                         src={anime.coverImage}
                         alt={title}
-                        loading="lazy"
                         decoding="async"
                         onError={(e) => {
                           e.currentTarget.src = getPosterPlaceholderSvg(title)

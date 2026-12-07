@@ -30,6 +30,7 @@ import {
   computeSeriesOverallStats,
   extractInstantFranchiseFromItem,
   fetchFullSeriesBundle,
+  fetchMalStatsForAnime,
   fetchSeasonArchive,
   fetchStudioTopAnime,
   searchAniListAnime,
@@ -389,15 +390,22 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
         setRightAnime(picked)
         setRightStats(instantStats)
       }
-      // Resolve full multi-season franchise totals in background
+      // Resolve full multi-season franchise + verified MAL stats in background
       const bundle = await fetchFullSeriesBundle(picked.id)
       if (!bundle) return
+      let finalStats = bundle.stats
+      if (!finalStats.malStats?.members && finalStats.rootMalId) {
+        const retryMal = await fetchMalStatsForAnime(finalStats.rootMalId)
+        if (retryMal) {
+          finalStats = { ...finalStats, malStats: retryMal }
+        }
+      }
       if (side === 'left') {
         setLeftAnime((curr) => (curr?.id === picked.id ? bundle.anime : curr))
-        setLeftStats((curr) => (curr ? bundle.stats : bundle.stats))
+        setLeftStats(finalStats)
       } else {
         setRightAnime((curr) => (curr?.id === picked.id ? bundle.anime : curr))
-        setRightStats((curr) => (curr ? bundle.stats : bundle.stats))
+        setRightStats(finalStats)
       }
     },
     [],

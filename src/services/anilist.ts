@@ -2736,29 +2736,44 @@ export async function fetchSeasonArchive(
   }
 }
 
-const malStatsMemoryCache = new Map<number, MalAnimeStats | null>()
+const malStatsMemoryCache = new Map<number, MalAnimeStats>()
 
 export async function fetchMalStatsForAnime(
   malId: number | null | undefined,
 ): Promise<MalAnimeStats | null> {
   if (!malId || !Number.isInteger(malId) || malId <= 0) return null
-  if (malStatsMemoryCache.has(malId)) {
-    return malStatsMemoryCache.get(malId) ?? null
-  }
+  const cached = malStatsMemoryCache.get(malId)
+  if (cached) return cached
   try {
     const res = await fetch(`/api/anime-stats?malId=${malId}`, {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(8000),
     })
     if (!res.ok) return null
     const data = (await res.json()) as MalAnimeStats
-    const normalized: MalAnimeStats | null =
-      data && (data.members || data.score) ? data : null
-    malStatsMemoryCache.set(malId, normalized)
-    return normalized
+    if (data && (data.members || data.score)) {
+      malStatsMemoryCache.set(malId, data)
+      return data
+    }
+    return null
   } catch {
     return null
   }
+}
+
+function pickFlagshipMalId(
+  anime: AnimeItem,
+  seasons: FranchiseRelation[],
+): number | null {
+  let bestMalId: number | null = null
+  let bestPop = -1
+  for (const s of seasons) {
+    if (s.idMal && s.popularity > bestPop) {
+      bestPop = s.popularity
+      bestMalId = s.idMal
+    }
+  }
+  return bestMalId ?? seasons[0]?.idMal ?? anime.idMal ?? null
 }
 
 export function computeSeriesOverallStats(
@@ -2833,7 +2848,7 @@ export function computeSeriesOverallStats(
       : anime.averageScore
   const peakScore = scores.length > 0 ? Math.max(...scores) : anime.averageScore
   const { logicalCount } = analyzeLogicalSeasons(seasons)
-  const rootMalId = seasons[0]?.idMal ?? anime.idMal ?? null
+  const rootMalId = pickFlagshipMalId(anime, seasons)
 
   return {
     totalEpisodes: knownEpCount > 0 ? knownEpSum : anime.episodes,
@@ -2880,12 +2895,15 @@ export async function fetchFullSeriesBundle(
     franchise = extended
   }
 
-  const rootMalId = franchise.seasons[0]?.idMal ?? detail.idMal ?? null
+  const rootMalId = pickFlagshipMalId(detail, franchise.seasons)
   const malStats = await fetchMalStatsForAnime(rootMalId)
 
   const enrichedAnime: AnimeItem = { ...detail, franchise }
   const stats = computeSeriesOverallStats(enrichedAnime, franchise, malStats)
   const bundle = { anime: enrichedAnime, stats }
-  fullSeriesBundleCache.set(animeId, bundle)
+  // Only permanently cache the bundle once verified MAL stats are present (or if anime has no MAL ID)
+  if (malStats?.members || !rootMalId) {
+    fullSeriesBundleCache.set(animeId, bundle)
+  }
   return bundle
 }

@@ -12,7 +12,6 @@ import { CommunityHub } from './components/CommunityHub'
 import { Footer } from './components/Footer'
 import { HeroShowcase } from './components/HeroShowcase'
 import { Navbar } from './components/Navbar'
-import { ScheduleBoard } from './components/ScheduleBoard'
 import { SearchExplorer } from './components/SearchExplorer'
 import { SeasonalGrid } from './components/SeasonalGrid'
 import { SnowfallOverlay } from './components/SnowfallOverlay'
@@ -933,34 +932,6 @@ export function App() {
             onPrefetchDetail={handlePrefetchAnime}
             onToggleMyList={handleToggleMyList}
           />
-
-          <section
-            id="takvim"
-            aria-labelledby="home-schedule-heading"
-            className="deferred-section relative z-10 mx-auto max-w-6xl scroll-mt-20 px-4 py-8 sm:py-12"
-          >
-            <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
-              <div>
-                <h2
-                  id="home-schedule-heading"
-                  className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl"
-                >
-                  Haftalık Yayın Takvimi
-                </h2>
-                <p className="mt-1 text-xs text-slate-400 sm:text-sm">
-                  Yeni bölümlerin Türkiye saatine (TSİ) göre gün gün yayın saatleri.
-                </p>
-              </div>
-            </div>
-
-            <ScheduleBoard
-              safeMode={safeMode}
-              myListIds={myListIds}
-              onOpenDetail={setSelectedAnime}
-              onPrefetchDetail={handlePrefetchAnime}
-              onToggleMyList={handleToggleMyList}
-            />
-          </section>
 
           <ThemeTop10Section
             activeTheme={activeTheme}
