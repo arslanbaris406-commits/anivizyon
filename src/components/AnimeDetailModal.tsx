@@ -1,17 +1,12 @@
 import {
   ArrowSquareOut,
   CaretDown,
-  ChatCircleText,
   Check,
   Clock,
-  FilmStrip,
   MicrophoneStage,
   Play,
   Plus,
-  Sparkle,
   Star,
-  Tag,
-  Translate,
   Trash,
   WarningCircle,
   X,
@@ -34,20 +29,22 @@ import {
   getPosterPlaceholderSvg,
   translateFormat,
   translateGenre,
-  translateSeason,
   translateStatus,
 } from '../data/turkishTaxonomy'
 import { useCountdown } from '../hooks/useCountdown'
 import {
+  analyzeLogicalSeasons,
   extendFranchiseTail,
   extractInstantFranchiseFromItem,
   fetchAnimeDetailById,
+  fetchMalStatsForAnime,
 } from '../services/anilist'
 import { getCachedTurkishSynopsis, getTurkishSynopsis } from '../services/translateTr'
 import type {
   AnimeItem,
   CommunityComment,
   FranchiseSplit,
+  MalAnimeStats,
   VibeTagId,
 } from '../types/anime'
 import {
@@ -81,6 +78,18 @@ interface AnimeDetailModalProps {
   onToggleVibeVote: (animeId: number, vibe: VibeTagId) => void
 }
 
+type ModalTabId = 'overview' | 'similar' | 'community'
+
+function formatCompactCount(num: number): string {
+  if (num >= 1_000_000) {
+    return `${(num / 1_000_000).toFixed(1).replace('.', ',')} Mn`
+  }
+  if (num >= 1_000) {
+    return `${Math.round(num / 1_000).toLocaleString('tr-TR')} B`
+  }
+  return num.toLocaleString('tr-TR')
+}
+
 export function AnimeDetailModal({
   anime,
   voterToken,
@@ -104,12 +113,17 @@ export function AnimeDetailModal({
   const lastSubmitRef = useRef<{ text: string; at: number } | null>(null)
   const headingId = useId()
 
+  const [activeTab, setActiveTab] = useState<ModalTabId>('overview')
   const [fetchedDetail, setFetchedDetail] = useState<{
     id: number
     data: AnimeItem
   } | null>(null)
   const [franchiseData, setFranchiseData] = useState<FranchiseSplit | null>(null)
-  const [seasonsOpen, setSeasonsOpen] = useState(false)
+  const [malStatsState, setMalStatsState] = useState<{
+    malId: number
+    data: MalAnimeStats | null
+  } | null>(null)
+  const [extrasOpen, setExtrasOpen] = useState(false)
   const [translatedSynopsis, setTranslatedSynopsis] = useState<{
     id: number
     text: string
@@ -130,6 +144,9 @@ export function AnimeDetailModal({
     if (!anime) return
     let active = true
     let tailTimer = 0
+    setActiveTab('overview')
+    setExtrasOpen(false)
+
     void fetchAnimeDetailById(anime.id).then((rich) => {
       if (!active || !rich) return
       startTransition(() => {
@@ -151,7 +168,6 @@ export function AnimeDetailModal({
 
       if (rich.franchise && rich.franchise.seasons.length >= 2) {
         const seedFranchise = rich.franchise
-        // Defer secondary franchise hops until after the 210ms entrance animation finishes
         tailTimer = window.setTimeout(() => {
           void (async () => {
             let current = seedFranchise
@@ -165,7 +181,7 @@ export function AnimeDetailModal({
               })
             }
           })()
-        }, 240)
+        }, 220)
       }
     })
     return () => {
@@ -173,6 +189,46 @@ export function AnimeDetailModal({
       window.clearTimeout(tailTimer)
     }
   }, [anime])
+
+  const displayAnime = detail ?? anime
+
+  const instantFranchise = useMemo(
+    () => (displayAnime ? extractInstantFranchiseFromItem(displayAnime) : null),
+    [displayAnime],
+  )
+
+  const resolvedFranchise = useMemo(() => {
+    if (!displayAnime) return null
+    if (
+      franchiseData &&
+      (franchiseData.seasons.some((s) => s.id === displayAnime.id) ||
+        franchiseData.followUps.some((f) => f.id === displayAnime.id))
+    ) {
+      return franchiseData
+    }
+    return instantFranchise
+  }, [displayAnime, franchiseData, instantFranchise])
+
+  const activeSeasons = resolvedFranchise?.seasons ?? []
+  const activeFollowUps = resolvedFranchise?.followUps ?? []
+
+  const rootMalId = activeSeasons[0]?.idMal ?? displayAnime?.idMal ?? null
+
+  useEffect(() => {
+    if (!rootMalId) return
+    let active = true
+    void fetchMalStatsForAnime(rootMalId).then((stats) => {
+      if (active) {
+        setMalStatsState({ malId: rootMalId, data: stats })
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [rootMalId])
+
+  const malStats =
+    rootMalId && malStatsState?.malId === rootMalId ? malStatsState.data : null
 
   useEffect(() => {
     if (!detail) return
@@ -187,7 +243,7 @@ export function AnimeDetailModal({
           })
         }
       })
-    }, 180)
+    }, 160)
     return () => {
       active = false
       window.clearTimeout(timer)
@@ -217,7 +273,8 @@ export function AnimeDetailModal({
     const handleClose = () => {
       dialog.returnValue = ''
       setFranchiseData(null)
-      setSeasonsOpen(false)
+      setExtrasOpen(false)
+      setActiveTab('overview')
       onClose()
     }
 
@@ -255,6 +312,30 @@ export function AnimeDetailModal({
         : [],
     [turkishBody],
   )
+
+  const seasonAnalysis = useMemo(
+    () => analyzeLogicalSeasons(activeSeasons),
+    [activeSeasons],
+  )
+
+  const overallSeriesEpisodes = useMemo(() => {
+    if (activeSeasons.length <= 1) return 0
+    if (!activeSeasons.every((s) => typeof s.episodes === 'number' && s.episodes > 0)) {
+      return 0
+    }
+    return activeSeasons.reduce((sum, s) => sum + (s.episodes ?? 0), 0)
+  }, [activeSeasons])
+
+  const peakAniListPopularity = useMemo(() => {
+    let maxPop = displayAnime?.popularity ?? 0
+    for (const s of activeSeasons) {
+      if (s.popularity > maxPop) maxPop = s.popularity
+    }
+    return maxPop
+  }, [displayAnime, activeSeasons])
+
+  const verifiedViewers = malStats?.members ?? peakAniListPopularity
+  const viewerSourceLabel = malStats?.members ? 'MAL' : 'AniList'
 
   const requestClose = () => {
     const dialog = dialogRef.current
@@ -296,44 +377,16 @@ export function AnimeDetailModal({
     }
   }
 
-  const displayAnime = detail ?? anime
   const animeComments = displayAnime
     ? comments.filter((c) => c.animeId === displayAnime.id)
     : []
   const animeVibes = displayAnime ? vibeCounts[displayAnime.id] ?? {} : {}
   const myAnimeVibeVotes = displayAnime ? userVibeVotes[displayAnime.id] ?? {} : {}
-  const seasonText = displayAnime
-    ? translateSeason(displayAnime.season, displayAnime.seasonYear)
-    : null
 
-  const instantFranchise = displayAnime
-    ? extractInstantFranchiseFromItem(displayAnime)
-    : null
-
-  const resolvedFranchise =
-    displayAnime &&
-    franchiseData &&
-    (franchiseData.seasons.some((s) => s.id === displayAnime.id) ||
-      franchiseData.followUps.some((f) => f.id === displayAnime.id))
-      ? franchiseData
-      : instantFranchise
-
-  const activeSeasons = resolvedFranchise?.seasons ?? []
-  const activeFollowUps = resolvedFranchise?.followUps ?? []
-  const overallSeriesEpisodes =
-    activeSeasons.length > 1 &&
-    activeSeasons.every((s) => typeof s.episodes === 'number' && s.episodes > 0)
-      ? activeSeasons.reduce((sum, s) => sum + (s.episodes ?? 0), 0)
-      : 0
-
-  const youtubeOfficialSearchUrl = displayAnime
-    ? `https://www.youtube.com/results?search_query=${encodeURIComponent(
-        `${getDisplayTitle(displayAnime)} official episode Muse Ani-One`,
-      )}`
-    : '#'
-
-  const bannerSrc =
-    displayAnime?.bannerImage || displayAnime?.coverImage || null
+  const bannerSrc = displayAnime?.bannerImage || displayAnime?.coverImage || null
+  const safeExternalLinks = displayAnime
+    ? displayAnime.externalLinks.filter((link) => /^https:\/\//i.test(link.url))
+    : []
 
   return (
     <dialog
@@ -343,25 +396,25 @@ export function AnimeDetailModal({
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       {displayAnime && (
-        <div className="bezel-outer shadow-[0_32px_96px_rgba(0,0,0,0.95)]">
+        <div className="overflow-hidden rounded-2xl border border-white/12 bg-[#0b0e18] shadow-[0_32px_90px_rgba(0,0,0,0.92)]">
           <div
             ref={scrollBodyRef}
-            className="bezel-inner custom-scroller modal-scroll-body max-h-[89dvh] overflow-y-auto overflow-x-hidden sm:max-h-[86dvh]"
+            className="custom-scroller modal-scroll-body max-h-[88dvh] overflow-y-auto overflow-x-hidden"
           >
-            {/* Full-Bleed Cinema Modal Header Banner */}
-            <div className="relative h-28 w-full overflow-hidden sm:h-44">
+            {/* Clean Full-Bleed Header Banner */}
+            <div className="relative h-28 w-full overflow-hidden sm:h-40">
               {bannerSrc ? (
                 <img
                   src={bannerSrc}
                   alt=""
-                  className="h-full w-full object-cover object-center opacity-55"
+                  className="h-full w-full object-cover object-center opacity-50"
                 />
               ) : (
-                <div className="h-full w-full bg-gradient-to-br from-rose-950/60 via-[#121629] to-[#0a0c16]" />
+                <div className="h-full w-full bg-gradient-to-br from-slate-900 via-[#0e1222] to-[#0b0e18]" />
               )}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0d101c] via-[#0d101c]/55 to-black/30"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0e18] via-[#0b0e18]/65 to-black/25"
               />
 
               <button
@@ -369,275 +422,416 @@ export function AnimeDetailModal({
                 autoFocus
                 onClick={requestClose}
                 aria-label="Detay penceresini kapat"
-                className="absolute right-4 top-4 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-black/65 text-white backdrop-blur-md fluid-transition hover:bg-rose-600"
+                className="absolute right-4 top-4 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/60 text-white backdrop-blur-md fluid-transition hover:bg-white/20 active:scale-95"
               >
-                <X size={18} weight="light" aria-hidden="true" />
+                <X size={17} weight="bold" aria-hidden="true" />
               </button>
             </div>
 
-            {/* Overlapping Poster + Title + Primary CTA Bar */}
-            <div className="relative px-4 pb-6 sm:px-8 sm:pb-8">
-              <div className="-mt-12 flex flex-row items-end gap-3.5 sm:-mt-20 sm:gap-6">
+            {/* Cohesive Hero Info Block */}
+            <div className="relative px-5 pb-6 sm:px-8 sm:pb-8">
+              <div className="-mt-12 flex items-end gap-4 sm:-mt-16 sm:gap-5">
                 <img
                   src={
                     displayAnime.coverImage ||
                     getPosterPlaceholderSvg(getDisplayTitle(displayAnime))
                   }
-                  alt={`${getDisplayTitle(displayAnime)} kapak görseli`}
-                  className="aspect-[3/4] w-24 shrink-0 rounded-xl border border-white/20 object-cover shadow-[0_20px_45px_rgba(0,0,0,0.85)] sm:w-36"
+                  alt={`${getDisplayTitle(displayAnime)} kapak`}
+                  className="aspect-[2/3] w-24 shrink-0 rounded-xl border border-white/15 object-cover shadow-[0_18px_40px_rgba(0,0,0,0.85)] sm:w-32"
                 />
 
-                <div className="min-w-0 flex-1 pb-0.5 sm:pb-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center rounded border border-rose-500/40 bg-rose-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-rose-100 sm:px-2.5 sm:text-[11px]">
-                      {translateFormat(displayAnime.format)} •{' '}
-                      {translateStatus(displayAnime.status)}
-                    </span>
-                    {seasonText && (
-                      <span className="rounded border border-white/15 bg-black/50 px-2 py-0.5 text-[10px] text-slate-200 sm:px-2.5 sm:text-[11px]">
-                        {seasonText}
-                      </span>
-                    )}
-                    {displayAnime.averageScore && (
-                      <span className="inline-flex items-center gap-1 rounded border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300 sm:px-2.5 sm:text-[11px]">
-                        <Star size={12} weight="fill" aria-hidden="true" />
-                        %{displayAnime.averageScore}
-                      </span>
-                    )}
-                  </div>
-
+                <div className="min-w-0 flex-1 pb-0.5">
                   <h1
                     id={headingId}
-                    className="font-display mt-1.5 text-xl font-extrabold leading-tight tracking-tight text-white sm:mt-2 sm:text-3xl"
+                    className="font-display text-xl font-extrabold leading-tight tracking-tight text-white sm:text-2xl md:text-3xl"
                   >
                     {getDisplayTitle(displayAnime)}
                   </h1>
-                  {displayAnime.title.native && (
-                    <p className="mt-0.5 truncate text-[11px] text-slate-400 sm:text-xs">
-                      {displayAnime.title.romaji} • {displayAnime.title.native}
-                    </p>
-                  )}
 
-                  <div className="mt-3 hidden flex-wrap items-center gap-2.5 sm:flex sm:mt-3.5">
-                    {displayAnime.trailerSite === 'youtube' &&
-                      displayAnime.trailerId && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setTrailerAnimeId((prev) =>
-                              prev === displayAnime.id ? null : displayAnime.id,
-                            )
-                          }
-                          className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-lg bg-gradient-to-r from-rose-600 to-violet-600 px-4 py-1.5 text-xs font-bold text-white shadow-lg fluid-transition hover:opacity-95"
-                        >
-                          <Play size={14} weight="fill" aria-hidden="true" />
-                          <span>
-                            {showTrailer ? 'Fragmanı Gizle' : 'Resmi Fragmanı İzle'}
+                  {/* Crisp Single-Line Metadata Row (No Box Spam) */}
+                  <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-300">
+                    {displayAnime.averageScore && (
+                      <span className="inline-flex items-center gap-1 font-bold text-amber-300">
+                        <Star size={12} weight="fill" aria-hidden="true" />
+                        %{displayAnime.averageScore}
+                        {malStats?.score && (
+                          <span className="font-medium text-slate-400">
+                            (MAL {malStats.score.toFixed(2)})
                           </span>
-                        </button>
-                      )}
-
-                    <button
-                      type="button"
-                      onClick={() => onToggleMyList(displayAnime)}
-                      className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-lg border px-4 py-1.5 text-xs font-semibold fluid-transition ${
-                        isInMyList
-                          ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
-                          : 'border-white/15 bg-white/[0.06] text-white hover:bg-white/12'
-                      }`}
-                    >
-                      {isInMyList ? (
-                        <Check size={14} weight="bold" aria-hidden="true" />
-                      ) : (
-                        <Plus size={14} weight="light" aria-hidden="true" />
-                      )}
-                      <span>
-                        {isInMyList ? 'Top 10 Listemde' : 'Top 10 Listeme Ekle'}
+                        )}
                       </span>
-                    </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenCastTab(displayAnime.id)
-                      }}
-                      className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-xl border border-violet-400/45 bg-violet-500/15 px-3.5 py-1.5 text-xs font-semibold text-violet-100 fluid-transition hover:bg-violet-500/25"
-                    >
-                      <MicrophoneStage size={14} weight="light" aria-hidden="true" />
-                      <span>Kadro &amp; Opening</span>
-                    </button>
+                    <span className="text-slate-600">•</span>
+                    <span>
+                      {seasonAnalysis.logicalCount > 1
+                        ? `${seasonAnalysis.logicalCount} Sezon`
+                        : translateFormat(displayAnime.format)}
+                      {overallSeriesEpisodes > 0
+                        ? ` (${overallSeriesEpisodes} Böl)`
+                        : displayAnime.episodes
+                          ? ` • ${displayAnime.episodes} Böl`
+                          : ''}
+                    </span>
+
+                    {displayAnime.seasonYear && (
+                      <>
+                        <span className="text-slate-600">•</span>
+                        <span>{displayAnime.seasonYear}</span>
+                      </>
+                    )}
+
+                    <span className="text-slate-600">•</span>
+                    <span>{translateStatus(displayAnime.status)}</span>
+
+                    {verifiedViewers > 0 && (
+                      <>
+                        <span className="text-slate-600">•</span>
+                        <span title={`${verifiedViewers.toLocaleString('tr-TR')} (${viewerSourceLabel})`}>
+                          {formatCompactCount(verifiedViewers)} izleyici
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Subtle Inline Genres + Clickable Studio */}
+                  <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-400">
+                    {displayAnime.studios[0] && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenStudioTab(displayAnime.studios[0])}
+                        className="cursor-pointer font-semibold text-rose-300 underline decoration-rose-400/40 underline-offset-2 fluid-transition hover:text-rose-200"
+                      >
+                        {displayAnime.studios[0]}
+                      </button>
+                    )}
+                    {displayAnime.studios[0] && displayAnime.genres.length > 0 && (
+                      <span className="text-slate-600">•</span>
+                    )}
+                    <span>
+                      {displayAnime.genres.slice(0, 4).map(translateGenre).join(', ')}
+                    </span>
                   </div>
                 </div>
               </div>
 
-              {/* Mobile Action Bar right below Poster + Title row */}
-              <div className="mt-3.5 flex flex-wrap items-center gap-2 sm:hidden">
-                {displayAnime.trailerSite === 'youtube' &&
-                  displayAnime.trailerId && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTrailerAnimeId((prev) =>
-                          prev === displayAnime.id ? null : displayAnime.id,
-                        )
-                      }
-                      className="inline-flex min-h-[38px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-rose-600 to-violet-600 px-3 py-1.5 text-xs font-bold text-white shadow-lg fluid-transition"
-                    >
-                      <Play size={13} weight="fill" aria-hidden="true" />
-                      <span>{showTrailer ? 'Fragmanı Gizle' : 'Fragman'}</span>
-                    </button>
-                  )}
-
+              {/* Clean Single Action Bar */}
+              <div className="mt-4 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => onToggleMyList(displayAnime)}
-                  className={`inline-flex min-h-[38px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold fluid-transition ${
+                  className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-semibold fluid-transition active:scale-[0.98] ${
                     isInMyList
-                      ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-100'
-                      : 'border-white/15 bg-white/[0.06] text-white'
+                      ? 'border border-emerald-400/45 bg-emerald-500/18 text-emerald-100 hover:bg-emerald-500/25'
+                      : 'bg-rose-600 text-white hover:bg-rose-500'
                   }`}
                 >
                   {isInMyList ? (
-                    <Check size={13} weight="bold" aria-hidden="true" />
+                    <Check size={14} weight="bold" aria-hidden="true" />
                   ) : (
-                    <Plus size={13} weight="light" aria-hidden="true" />
+                    <Plus size={14} weight="bold" aria-hidden="true" />
                   )}
                   <span>{isInMyList ? 'Listemde' : 'Listeme Ekle'}</span>
                 </button>
 
+                {displayAnime.trailerSite === 'youtube' && displayAnime.trailerId && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTrailerAnimeId((prev) =>
+                        prev === displayAnime.id ? null : displayAnime.id,
+                      )
+                    }
+                    className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold fluid-transition active:scale-[0.98] ${
+                      showTrailer
+                        ? 'border-rose-400/60 bg-rose-500/15 text-white'
+                        : 'border-white/12 bg-white/[0.04] text-slate-200 hover:bg-white/[0.09] hover:text-white'
+                    }`}
+                  >
+                    <Play size={13} weight="fill" aria-hidden="true" />
+                    <span>{showTrailer ? 'Fragmanı Gizle' : 'Fragman'}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
-                  onClick={() => {
-                    onOpenCastTab(displayAnime.id)
-                  }}
-                  className="inline-flex min-h-[38px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-violet-400/45 bg-violet-500/15 px-3 py-1.5 text-xs font-semibold text-violet-100 fluid-transition"
+                  onClick={() => onOpenCastTab(displayAnime.id)}
+                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.04] px-3.5 text-xs font-semibold text-slate-200 fluid-transition hover:bg-white/[0.09] hover:text-white active:scale-[0.98]"
                 >
-                  <MicrophoneStage size={13} weight="light" aria-hidden="true" />
+                  <MicrophoneStage size={14} weight="light" aria-hidden="true" />
                   <span>Kadro &amp; OST</span>
                 </button>
+
+                {displayAnime.duration && (
+                  <span className="ml-auto hidden text-xs text-slate-500 sm:inline">
+                    Bölüm başı ~{displayAnime.duration} dk
+                  </span>
+                )}
               </div>
 
-              {/* Structured 2-Column Editorial Detail Layout (PC & Tablet side-by-side) */}
-              <div className="mt-5 grid grid-cols-1 gap-5 sm:mt-6 sm:gap-6 md:grid-cols-12">
-                {/* Left Sidebar: Quick Facts, Genres, Streaming & Vibe Tags */}
-                <aside className="flex flex-col gap-4 md:col-span-4">
-                  <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                        Bölüm
-                      </div>
-                      <div className="mt-1 font-display text-lg font-bold text-white">
-                        {displayAnime.episodes ?? 'Sürüyor'}
-                      </div>
-                      {overallSeriesEpisodes > (displayAnime.episodes ?? 0) && (
-                        <div className="mt-0.5 text-[10px] font-medium text-rose-300">
-                          Genel: {overallSeriesEpisodes} Böl
-                        </div>
-                      )}
-                    </div>
-                    <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                        Süre
-                      </div>
-                      <div className="mt-1 font-display text-lg font-bold text-white">
-                        {displayAnime.duration ? `${displayAnime.duration} dk` : '24 dk'}
-                      </div>
-                    </div>
-                    <div className="col-span-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                      <div className="text-[10px] uppercase tracking-wider text-slate-400">
-                        Yapım Stüdyosu (Keşfetmek için tıkla)
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {displayAnime.studios.length > 0 ? (
-                          displayAnime.studios.map((st) => (
-                            <button
-                              key={st}
-                              type="button"
-                              onClick={() => onOpenStudioTab(st)}
-                              className="cursor-pointer rounded-lg border border-violet-400/35 bg-violet-500/15 px-2.5 py-1 text-xs font-semibold text-violet-100 fluid-transition hover:bg-violet-500/30"
-                            >
-                              {st}
-                            </button>
-                          ))
-                        ) : (
-                          <span className="text-sm font-semibold text-white">Belirtilmedi</span>
-                        )}
-                      </div>
-                    </div>
+              {/* Optional Inline Trailer */}
+              {showTrailer &&
+                displayAnime.trailerId &&
+                /^[A-Za-z0-9_-]{6,20}$/.test(displayAnime.trailerId) && (
+                  <div className="panel-animate mt-4 overflow-hidden rounded-xl border border-white/12 bg-black">
+                    <iframe
+                      title={`${getDisplayTitle(displayAnime)} resmi fragman`}
+                      src={`https://www.youtube-nocookie.com/embed/${displayAnime.trailerId}`}
+                      className="aspect-video w-full"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
                   </div>
+                )}
 
+              {/* Clean Minimal Underline Tab Bar */}
+              <div
+                role="tablist"
+                aria-label="Anime detay sekmeleri"
+                className="hub-tablist mt-5 flex items-center gap-5 border-b border-white/10"
+              >
+                {(
+                  [
+                    { id: 'overview' as const, label: 'Genel Bakış' },
+                    ...(displayAnime.recommendations.length > 0
+                      ? [
+                          {
+                            id: 'similar' as const,
+                            label: `Benzerleri (${displayAnime.recommendations.length})`,
+                          },
+                        ]
+                      : []),
+                    {
+                      id: 'community' as const,
+                      label: `Topluluk${animeComments.length > 0 ? ` (${animeComments.length})` : ''}`,
+                    },
+                  ]
+                ).map((tab) => {
+                  const isSelected = activeTab === tab.id
+                  return (
+                    <button
+                      key={tab.id}
+                      id={`modal-tab-${tab.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      tabIndex={isSelected ? 0 : -1}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`hub-tab relative cursor-pointer pb-2.5 text-xs font-semibold fluid-transition sm:text-[13px] ${
+                        isSelected
+                          ? 'text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* TAB 1: GENEL BAKIŞ (Clean, Airy, Zero Box Clutter) */}
+              {activeTab === 'overview' && (
+                <div
+                  role="tabpanel"
+                  aria-labelledby="modal-tab-overview"
+                  className="panel-animate mt-5 flex flex-col gap-5"
+                >
+                  {/* Slim Next Episode Airing Strip (Only if currently airing) */}
                   {displayAnime.nextAiringEpisode && (
-                    <div className="rounded-xl border border-rose-500/35 bg-rose-500/12 p-3 text-xs text-rose-100">
-                      <div className="flex items-center gap-1.5 font-semibold text-rose-200">
-                        <Clock size={14} weight="light" aria-hidden="true" />
-                        <span>{displayAnime.nextAiringEpisode.episode}. Bölüm Yayını</span>
-                      </div>
-                      <p className="mt-1 font-medium text-white">
-                        {countdown ?? 'Hesaplanıyor'}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-rose-200/80">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-500/25 bg-rose-500/[0.07] px-3.5 py-2.5 text-xs">
+                      <span className="inline-flex items-center gap-2 font-semibold text-rose-100">
+                        <Clock size={14} weight="light" className="text-rose-400" aria-hidden="true" />
+                        <span>
+                          {displayAnime.nextAiringEpisode.episode}. Bölüm •{' '}
+                          <strong className="text-white">{countdown ?? 'Yakında'}</strong>
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-slate-300">
                         {formatAiringDateIstanbul(displayAnime.nextAiringEpisode.airingAt)}
-                      </p>
+                      </span>
                     </div>
                   )}
 
-                  <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3.5">
-                    <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      Türler
-                    </h2>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {displayAnime.genres.map((genre) => (
-                        <span
-                          key={genre}
-                          className={`rounded-md border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap ${
-                            genre === 'Ecchi'
-                              ? 'border-rose-500/40 bg-rose-500/15 text-rose-200'
-                              : 'border-white/10 bg-white/[0.05] text-slate-200'
-                          }`}
-                        >
-                          {translateGenre(genre)}
-                        </span>
-                      ))}
-                    </div>
+                  {/* Clean Editorial Synopsis */}
+                  <div>
+                    <p className="text-[13.5px] font-medium leading-relaxed text-slate-100">
+                      {buildTurkishSummary(displayAnime)}
+                    </p>
+
+                    {turkishParagraphs.length === 0 ? (
+                      <div className="mt-3 space-y-2">
+                        <div className="h-3 w-full animate-pulse rounded bg-white/8" />
+                        <div className="h-3 w-4/5 animate-pulse rounded bg-white/8" />
+                      </div>
+                    ) : (
+                      <div className="mt-3 space-y-2.5 text-[13.5px] leading-relaxed text-slate-300">
+                        {turkishParagraphs.map((paragraph, idx) => (
+                          <p key={idx}>{paragraph}</p>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3.5">
-                    <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      Nerede İzlenir? (Resmi)
-                    </h2>
-                    <div className="mt-2 flex flex-col gap-1.5">
-                      {displayAnime.externalLinks
-                        .filter((link) => /^https:\/\//i.test(link.url))
-                        .map((link) => (
+                  {/* Clean Main Seasons Bar (Only Main TV Series — No 1-Ep OVA Pollution!) */}
+                  {activeSeasons.length > 1 && (
+                    <div className="border-t border-white/8 pt-4">
+                      <div className="mb-2.5 flex items-baseline justify-between gap-2">
+                        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                          Ana Seri • {seasonAnalysis.logicalCount} Sezon
+                        </h2>
+                        {overallSeriesEpisodes > 0 && (
+                          <span className="text-[11px] text-slate-500">
+                            Toplam {overallSeriesEpisodes} bölüm
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {activeSeasons.map((seasonEntry) => {
+                          const isCurrent = seasonEntry.id === displayAnime.id
+                          const shortLabel =
+                            seasonAnalysis.labels.get(seasonEntry.id) ?? 'S1'
+                          const epLabel = seasonEntry.episodes
+                            ? `${seasonEntry.episodes} Böl`
+                            : 'Sürüyor'
+                          return (
+                            <button
+                              key={seasonEntry.id}
+                              type="button"
+                              aria-pressed={isCurrent}
+                              title={seasonEntry.title}
+                              onClick={() => onSelectAnimeId(seasonEntry.id)}
+                              className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold fluid-transition active:scale-[0.98] ${
+                                isCurrent
+                                  ? 'border-rose-500 bg-rose-600 text-white'
+                                  : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:bg-white/[0.07] hover:text-white'
+                              }`}
+                            >
+                              <span>{shortLabel}</span>
+                              <span className="opacity-45">•</span>
+                              <span className="text-[11px] font-normal opacity-85">
+                                {epLabel}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Subtle Collapsible Movies & Specials (Kept Out of the Way) */}
+                  {activeFollowUps.length > 0 && (
+                    <div className="border-t border-white/8 pt-3">
+                      <button
+                        type="button"
+                        aria-expanded={extrasOpen}
+                        onClick={() => setExtrasOpen((prev) => !prev)}
+                        className="flex w-full cursor-pointer items-center justify-between text-xs font-medium text-slate-400 fluid-transition hover:text-slate-200"
+                      >
+                        <span>Filmler &amp; Özel Yapımlar ({activeFollowUps.length})</span>
+                        <CaretDown
+                          size={14}
+                          weight="bold"
+                          aria-hidden="true"
+                          className={`fluid-transition ${extrasOpen ? 'rotate-180' : ''}`}
+                        />
+                      </button>
+
+                      {extrasOpen && (
+                        <div className="panel-animate mt-2.5 flex flex-wrap gap-1.5">
+                          {activeFollowUps.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => onSelectAnimeId(item.id)}
+                              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-xs text-slate-300 fluid-transition hover:border-white/25 hover:text-white"
+                            >
+                              <span className="max-w-[210px] truncate">{item.title}</span>
+                              <span className="text-[10px] text-slate-500">
+                                {translateFormat(item.format)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Official Streaming Links (Inline, Minimal) */}
+                  {safeExternalLinks.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-white/8 pt-4">
+                      <span className="text-[11px] font-medium text-slate-500">
+                        Resmi Platformlar:
+                      </span>
+                      {safeExternalLinks.map((link) => (
                         <a
                           key={link.url}
                           href={link.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex min-h-[34px] items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-100 fluid-transition hover:border-sky-400/50 hover:bg-sky-500/15"
+                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[11px] font-medium text-slate-200 fluid-transition hover:border-white/25 hover:text-white"
                         >
                           <span>{link.site}</span>
-                          <ArrowSquareOut size={13} weight="light" aria-hidden="true" />
+                          <ArrowSquareOut size={11} weight="light" aria-hidden="true" />
                         </a>
                       ))}
-                      <a
-                        href={youtubeOfficialSearchUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex min-h-[34px] items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-200 fluid-transition hover:bg-emerald-500/20"
-                      >
-                        <span>YouTube Resmi Kanallar</span>
-                        <ArrowSquareOut size={13} weight="light" aria-hidden="true" />
-                      </a>
                     </div>
-                  </div>
+                  )}
+                </div>
+              )}
 
-                  <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3.5">
-                    <h2 className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      <Tag size={13} weight="light" aria-hidden="true" />
-                      Topluluk Etiketi Oyla (Tek Seçim)
-                    </h2>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
+              {/* TAB 2: BENZERLERİ */}
+              {activeTab === 'similar' && (
+                <div
+                  role="tabpanel"
+                  aria-labelledby="modal-tab-similar"
+                  className="panel-animate mt-5"
+                >
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {displayAnime.recommendations.map((rec) => (
+                      <button
+                        key={rec.id}
+                        type="button"
+                        onClick={() => onSelectAnimeId(rec.id)}
+                        className="group flex cursor-pointer items-center gap-3 rounded-xl border border-white/8 bg-white/[0.025] p-2 text-left fluid-transition hover:border-white/20 hover:bg-white/[0.06]"
+                      >
+                        <img
+                          src={rec.coverImage || getPosterPlaceholderSvg(rec.title)}
+                          alt=""
+                          width={44}
+                          height={62}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-15 w-11 shrink-0 rounded-lg object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="line-clamp-2 text-xs font-semibold text-slate-100 group-hover:text-white">
+                            {rec.title}
+                          </p>
+                          {rec.score && (
+                            <span className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-amber-300">
+                              <Star size={10} weight="fill" aria-hidden="true" />%{rec.score}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 3: TOPLULUK (Vibe Tags + Clean Comments) */}
+              {activeTab === 'community' && (
+                <div
+                  role="tabpanel"
+                  aria-labelledby="modal-tab-community"
+                  className="panel-animate mt-5 flex flex-col gap-5"
+                >
+                  {/* Compact Vibe Tag Row */}
+                  <div>
+                    <p className="mb-2 text-xs font-medium text-slate-400">
+                      Bu animeyi tek etiketle özetle
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
                       {(Object.keys(VIBE_TAGS) as VibeTagId[]).map((vibeKey) => {
                         const count = animeVibes[vibeKey] ?? 0
                         const voted = Boolean(myAnimeVibeVotes[vibeKey])
@@ -647,22 +841,16 @@ export function AnimeDetailModal({
                             type="button"
                             aria-pressed={voted}
                             onClick={() => onToggleVibeVote(displayAnime.id, vibeKey)}
-                            className={`inline-flex min-h-[32px] cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] fluid-transition ${
+                            className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium fluid-transition ${
                               voted
-                                ? 'border-rose-500/75 bg-rose-600/30 text-white'
-                                : 'border-white/12 bg-white/[0.04] text-slate-200 hover:border-rose-400/50 hover:bg-rose-500/15'
+                                ? 'border-rose-500/70 bg-rose-600/25 text-white'
+                                : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:text-white'
                             }`}
                             title={VIBE_TAGS[vibeKey].hint}
                           >
                             <span>{VIBE_TAGS[vibeKey].label}</span>
                             {count > 0 && (
-                              <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
-                                  voted
-                                    ? 'bg-rose-500 text-white'
-                                    : 'bg-white/10 text-rose-200'
-                                }`}
-                              >
+                              <span className="text-[10px] font-bold opacity-75">
                                 {count}
                               </span>
                             )}
@@ -671,376 +859,146 @@ export function AnimeDetailModal({
                       })}
                     </div>
                   </div>
-                </aside>
 
-                {/* Right Main Stage: Seasons, Trailer, Turkish Synopsis, Recs & Comments */}
-                <div className="flex flex-col gap-5 md:col-span-8">
-                  {/* Seasons & Separate Follow-ups */}
-                  {activeSeasons.length > 0 && (
-                    <div className="rounded-xl border border-white/12 bg-white/[0.03] p-4">
-                      <button
-                        type="button"
-                        aria-expanded={seasonsOpen}
-                        onClick={() => setSeasonsOpen((prev) => !prev)}
-                        className="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-sm font-semibold text-white"
-                      >
-                        <span className="inline-flex items-center gap-2">
-                          <FilmStrip
-                            size={16}
-                            weight="light"
-                            className="text-rose-400"
-                            aria-hidden="true"
-                          />
-                          <span>Sezonlar ({activeSeasons.length} Sezon)</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-400">
-                          <span>{seasonsOpen ? 'Gizle' : 'S1 / S2 / S3 Aç'}</span>
-                          <CaretDown
-                            size={14}
-                            weight="light"
-                            aria-hidden="true"
-                            className={`fluid-transition ${seasonsOpen ? 'rotate-180' : ''}`}
-                          />
-                        </span>
-                      </button>
-
-                      {seasonsOpen && (
-                        <div className="mt-3 flex flex-wrap gap-2 border-t border-white/10 pt-3">
-                          {activeSeasons.map((seasonEntry, idx) => {
-                            const isCurrent = seasonEntry.id === displayAnime.id
-                            const epLabel = seasonEntry.episodes
-                              ? `${seasonEntry.episodes} Böl`
-                              : 'Sürüyor'
-                            return (
-                              <button
-                                key={seasonEntry.id}
-                                type="button"
-                                aria-pressed={isCurrent}
-                                title={seasonEntry.title}
-                                onClick={() => onSelectAnimeId(seasonEntry.id)}
-                                className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-xs font-semibold fluid-transition ${
-                                  isCurrent
-                                    ? 'border-rose-500 bg-rose-600 text-white shadow-sm'
-                                    : 'border-white/12 bg-white/[0.04] text-slate-200 hover:border-rose-400/50 hover:bg-rose-500/15'
-                                }`}
-                              >
-                                <span>S{idx + 1}</span>
-                                <span className="opacity-55">•</span>
-                                <span className="text-[11px] font-medium opacity-90">
-                                  {epLabel}
-                                </span>
-                              </button>
-                            )
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {activeFollowUps.length > 0 && (
-                    <div className="rounded-xl border border-violet-500/25 bg-violet-500/[0.06] p-4">
-                      <div className="mb-2.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-violet-200">
-                        <Sparkle size={14} weight="light" aria-hidden="true" />
-                        <span>Devam &amp; Yan Yapımlar ({activeFollowUps.length})</span>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {activeFollowUps.map((item) => {
-                          const isCurrent = item.id === displayAnime.id
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              aria-pressed={isCurrent}
-                              onClick={() => onSelectAnimeId(item.id)}
-                              className={`inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1 text-xs font-medium fluid-transition ${
-                                isCurrent
-                                  ? 'border-violet-400 bg-violet-600 text-white'
-                                  : 'border-white/10 bg-white/[0.04] text-slate-200 hover:bg-white/10'
-                              }`}
-                            >
-                              <span className="max-w-[220px] truncate">{item.title}</span>
-                              <span className="text-[10px] opacity-75">
-                                {translateFormat(item.format)}
-                                {item.episodes ? ` (${item.episodes} Böl)` : ''}
-                              </span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {showTrailer &&
-                    displayAnime.trailerId &&
-                    /^[A-Za-z0-9_-]{6,20}$/.test(displayAnime.trailerId) && (
-                    <div className="overflow-hidden rounded-xl border border-white/15 bg-black shadow-xl">
-                      <iframe
-                        title={`${getDisplayTitle(displayAnime)} resmi fragman`}
-                        src={`https://www.youtube-nocookie.com/embed/${displayAnime.trailerId}`}
-                        className="aspect-video w-full"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
+                  {/* Streamlined Comment Composer */}
+                  <form
+                    ref={formRef}
+                    onSubmit={handleCommentSubmit}
+                    className="flex flex-col gap-2.5 border-t border-white/8 pt-4"
+                  >
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <input
+                        id="comment-author"
+                        type="text"
+                        maxLength={32}
+                        value={authorName}
+                        onChange={(e) => setAuthorName(e.target.value)}
+                        placeholder="Kullanıcı adın (opsiyonel)"
+                        aria-label="Kullanıcı adın"
+                        className="h-9 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-xs text-white placeholder:text-slate-500 focus:border-rose-400 focus:outline-none"
                       />
-                    </div>
-                  )}
-
-                  {/* Spacious Turkish Synopsis */}
-                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <h2 className="font-display text-sm font-bold text-white">
-                        Konu Özeti
-                      </h2>
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 text-[10px] font-medium text-slate-300">
-                        <Translate size={12} weight="light" aria-hidden="true" />
-                        Türkçe
-                      </span>
-                    </div>
-
-                    <p className="text-sm font-medium text-rose-200">
-                      {buildTurkishSummary(displayAnime)}
-                    </p>
-
-                    {turkishParagraphs.length === 0 ? (
-                      <div className="mt-3 space-y-2">
-                        <div className="h-3.5 w-full animate-pulse rounded bg-white/10" />
-                        <div className="h-3.5 w-5/6 animate-pulse rounded bg-white/10" />
-                        <p className="pt-1 text-xs text-slate-400">
-                          Konu özeti Türkçeye çevriliyor...
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="mt-3 text-[13.5px] leading-relaxed text-slate-300 [&_p]:mb-2.5 last:[&_p]:mb-0">
-                        {turkishParagraphs.map((paragraph, idx) => (
-                          <p key={idx}>{paragraph}</p>
+                      <select
+                        id="comment-vibe"
+                        value={selectedVibe}
+                        onChange={(e) => setSelectedVibe(e.target.value as VibeTagId)}
+                        aria-label="İzlenimin"
+                        className="h-9 rounded-lg border border-white/10 bg-[#0d101b] px-3 text-xs text-white focus:border-rose-400 focus:outline-none"
+                      >
+                        {(Object.keys(VIBE_TAGS) as VibeTagId[]).map((key) => (
+                          <option key={key} value={key}>
+                            {VIBE_TAGS[key].label} — {VIBE_TAGS[key].hint}
+                          </option>
                         ))}
-                      </div>
+                      </select>
+                    </div>
+
+                    <textarea
+                      id="comment-body"
+                      rows={2}
+                      maxLength={280}
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      onKeyDown={handleTextareaKeyDown}
+                      placeholder="Kısa yorumun (Enter ile gönder)..."
+                      aria-label="Kısa yorumun"
+                      className="w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-rose-400 focus:outline-none"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-slate-400 select-none hover:text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={isSpoiler}
+                          onChange={(e) => setIsSpoiler(e.target.checked)}
+                          className="h-3.5 w-3.5 cursor-pointer rounded accent-amber-500"
+                        />
+                        <span>Spoiler içerir</span>
+                      </label>
+
+                      <button
+                        type="submit"
+                        disabled={!commentText.trim()}
+                        className="h-8 cursor-pointer rounded-lg bg-rose-600 px-4 text-xs font-semibold text-white fluid-transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Gönder
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* Comments List */}
+                  <div className="flex flex-col divide-y divide-white/8">
+                    {animeComments.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-slate-500">
+                        Henüz yorum yok. İlk yorumu sen bırakabilirsin.
+                      </p>
+                    ) : (
+                      animeComments.map((comment) => {
+                        const isMine =
+                          comment.isMine ??
+                          (Boolean(comment.authorToken) &&
+                            comment.authorToken === voterToken)
+                        const isHiddenSpoiler =
+                          Boolean(comment.isSpoiler) && !revealedSpoilers[comment.id]
+
+                        return (
+                          <div key={comment.id} className="py-3 first:pt-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 text-xs">
+                                <span className="font-semibold text-white">
+                                  {comment.author}
+                                </span>
+                                <span className="text-[11px] text-rose-300">
+                                  {VIBE_TAGS[comment.vibe].label}
+                                </span>
+                                {comment.isSpoiler && (
+                                  <span className="text-[10px] font-semibold text-amber-300">
+                                    Spoiler
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] text-slate-500">
+                                  {comment.createdAt}
+                                </span>
+                                {isMine && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteComment(comment.id)}
+                                    aria-label="Yorumu sil"
+                                    className="cursor-pointer text-slate-500 fluid-transition hover:text-rose-400"
+                                  >
+                                    <Trash size={13} weight="light" aria-hidden="true" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {isHiddenSpoiler ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRevealedSpoilers((prev) => ({
+                                    ...prev,
+                                    [comment.id]: true,
+                                  }))
+                                }
+                                className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-[11px] font-medium text-amber-200 fluid-transition hover:bg-amber-500/20"
+                              >
+                                <WarningCircle size={13} weight="fill" aria-hidden="true" />
+                                <span>Spoiler — Görmek için tıkla</span>
+                              </button>
+                            ) : (
+                              <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
+                                {comment.text}
+                              </p>
+                            )}
+                          </div>
+                        )
+                      })
                     )}
                   </div>
-
-                  {/* Similar Anime Visual Mini-Cards */}
-                  {displayAnime.recommendations.length > 0 && (
-                    <div>
-                      <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                        Benzer Önerilen Animeler
-                      </h2>
-                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                        {displayAnime.recommendations.map((rec) => (
-                          <button
-                            key={rec.id}
-                            type="button"
-                            onClick={() => onSelectAnimeId(rec.id)}
-                            className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-2 text-left fluid-transition hover:border-rose-400/45 hover:bg-white/[0.07]"
-                          >
-                            <img
-                              src={rec.coverImage || getPosterPlaceholderSvg(rec.title)}
-                              alt=""
-                              width={36}
-                              height={50}
-                              loading="lazy"
-                              decoding="async"
-                              className="h-12 w-9 shrink-0 rounded object-cover"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <p className="line-clamp-2 text-xs font-semibold text-slate-100">
-                                {rec.title}
-                              </p>
-                              {rec.score && (
-                                <span className="text-[10px] font-semibold text-amber-300">
-                                  %{rec.score}
-                                </span>
-                              )}
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Community Mini Reviews */}
-                  <div className="border-t border-white/10 pt-5">
-                    <h2 className="inline-flex items-center gap-2 font-display text-sm font-bold text-white">
-                      <ChatCircleText size={17} weight="light" aria-hidden="true" />
-                      Topluluk Mini Yorumları ({animeComments.length})
-                    </h2>
-
-                    <form
-                      ref={formRef}
-                      onSubmit={handleCommentSubmit}
-                      className="mt-3 flex flex-col gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4"
-                    >
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div>
-                          <label
-                            htmlFor="comment-author"
-                            className="block text-xs font-medium text-slate-400"
-                          >
-                            Kullanıcı Adın
-                          </label>
-                          <input
-                            id="comment-author"
-                            type="text"
-                            maxLength={32}
-                            value={authorName}
-                            onChange={(e) => setAuthorName(e.target.value)}
-                            placeholder="Örn: AnimeSever_TR"
-                            className="mt-1 w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-rose-400 focus:outline-none"
-                          />
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor="comment-vibe"
-                            className="block text-xs font-medium text-slate-400"
-                          >
-                            İzlenimin
-                          </label>
-                          <select
-                            id="comment-vibe"
-                            value={selectedVibe}
-                            onChange={(e) => setSelectedVibe(e.target.value as VibeTagId)}
-                            className="mt-1 w-full rounded-lg border border-white/10 bg-[#0d101b] px-3 py-2 text-xs text-white focus:border-rose-400 focus:outline-none"
-                          >
-                            {(Object.keys(VIBE_TAGS) as VibeTagId[]).map((key) => (
-                              <option key={key} value={key}>
-                                {VIBE_TAGS[key].label} — {VIBE_TAGS[key].hint}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
-
-                      <div>
-                        <label
-                          htmlFor="comment-body"
-                          className="block text-xs font-medium text-slate-400"
-                        >
-                          Kısa Yorumun (Enter ile gönder)
-                        </label>
-                        <textarea
-                          id="comment-body"
-                          rows={2}
-                          maxLength={280}
-                          value={commentText}
-                          onChange={(e) => setCommentText(e.target.value)}
-                          onKeyDown={handleTextareaKeyDown}
-                          placeholder="İzlemeye değer mi? Kısaca paylaş..."
-                          className="mt-1 w-full rounded-lg border border-white/10 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-rose-400 focus:outline-none"
-                        />
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-300 select-none">
-                          <input
-                            type="checkbox"
-                            checked={isSpoiler}
-                            onChange={(e) => setIsSpoiler(e.target.checked)}
-                            className="h-4 w-4 cursor-pointer rounded border-white/25 bg-black/50 accent-amber-500"
-                          />
-                          <WarningCircle
-                            size={14}
-                            weight="light"
-                            className="text-amber-400"
-                            aria-hidden="true"
-                          />
-                          <span>Spoiler içerir (yorum bulanık gizlensin)</span>
-                        </label>
-
-                        <button
-                          type="submit"
-                          disabled={!commentText.trim()}
-                          className="min-h-[36px] cursor-pointer rounded-lg bg-rose-600 px-5 py-1.5 text-xs font-semibold text-white fluid-transition hover:bg-rose-500 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          Yorumu Paylaş
-                        </button>
-                      </div>
-                    </form>
-
-                    <div className="mt-3 flex flex-col gap-2.5">
-                      {animeComments.length === 0 ? (
-                        <p className="text-xs text-slate-400">
-                          Henüz yorum yok. İlk mini incelemeyi sen yaz!
-                        </p>
-                      ) : (
-                        animeComments.map((comment) => {
-                          const isMine =
-                            comment.isMine ??
-                            (Boolean(comment.authorToken) && comment.authorToken === voterToken)
-                          const isHiddenSpoiler =
-                            Boolean(comment.isSpoiler) && !revealedSpoilers[comment.id]
-                          return (
-                            <div
-                              key={comment.id}
-                              className="rounded-xl border border-white/8 bg-white/[0.025] p-3.5"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-xs font-semibold text-white">
-                                    {comment.author}
-                                  </span>
-                                  {comment.isSpoiler && (
-                                    <span className="inline-flex items-center gap-1 rounded border border-amber-400/40 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-200">
-                                      <WarningCircle size={11} weight="fill" aria-hidden="true" />
-                                      Spoiler
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  <span className="rounded border border-rose-500/30 bg-rose-500/12 px-2 py-0.5 text-[10px] font-medium text-rose-200">
-                                    {VIBE_TAGS[comment.vibe].label}
-                                  </span>
-                                  <span className="text-[10px] text-slate-500">
-                                    {comment.createdAt}
-                                  </span>
-                                  {isMine && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onDeleteComment(comment.id)}
-                                      aria-label="Yorumu sil"
-                                      title="Yorumu sil"
-                                      className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-rose-500/25 bg-rose-500/10 text-rose-300 fluid-transition hover:bg-rose-600 hover:text-white"
-                                    >
-                                      <Trash size={12} weight="light" aria-hidden="true" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                              {isHiddenSpoiler ? (
-                                <div className="relative mt-2 overflow-hidden rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2.5">
-                                  <p
-                                    aria-hidden="true"
-                                    className="pointer-events-none select-none text-xs leading-relaxed text-slate-300 blur-[5px]"
-                                  >
-                                    {comment.text}
-                                  </p>
-                                  <div className="absolute inset-0 flex items-center justify-center bg-[#0d1120]/45">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setRevealedSpoilers((prev) => ({
-                                          ...prev,
-                                          [comment.id]: true,
-                                        }))
-                                      }
-                                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber-400/55 bg-[#121628]/95 px-3 py-1 text-[11px] font-bold text-amber-200 shadow-md fluid-transition hover:bg-amber-500/20"
-                                    >
-                                      <WarningCircle size={13} weight="fill" aria-hidden="true" />
-                                      <span>Spoiler — Görmek için tıkla</span>
-                                    </button>
-                                  </div>
-                                </div>
-                              ) : (
-                                <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                                  {comment.text}
-                                </p>
-                              )}
-                            </div>
-                          )
-                        })
-                      )}
-                    </div>
-                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
         </div>

@@ -10,7 +10,7 @@ interface Flake {
   size: number
   layer: 0 | 1 | 2
   speedY: number
-  drift: number
+  driftAmp: number
   phase: number
   phaseSpeed: number
   alpha: number
@@ -18,7 +18,7 @@ interface Flake {
 }
 
 function createSoftFlakeSprite(radius: number, softHalo: boolean): HTMLCanvasElement {
-  const pad = softHalo ? Math.ceil(radius * 2.4) : Math.ceil(radius * 1.5)
+  const pad = softHalo ? Math.ceil(radius * 2.5) : Math.ceil(radius * 1.7)
   const dim = pad * 2
   const off = document.createElement('canvas')
   off.width = dim
@@ -28,14 +28,14 @@ function createSoftFlakeSprite(radius: number, softHalo: boolean): HTMLCanvasEle
 
   const grad = octx.createRadialGradient(pad, pad, 0, pad, pad, pad)
   if (softHalo) {
-    grad.addColorStop(0, 'rgba(255, 255, 255, 0.95)')
-    grad.addColorStop(0.32, 'rgba(232, 242, 255, 0.52)')
-    grad.addColorStop(0.68, 'rgba(210, 228, 255, 0.14)')
-    grad.addColorStop(1, 'rgba(210, 228, 255, 0)')
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.92)')
+    grad.addColorStop(0.28, 'rgba(235, 244, 255, 0.50)')
+    grad.addColorStop(0.62, 'rgba(215, 232, 255, 0.14)')
+    grad.addColorStop(1, 'rgba(215, 232, 255, 0)')
   } else {
-    grad.addColorStop(0, 'rgba(255, 255, 255, 0.9)')
-    grad.addColorStop(0.55, 'rgba(232, 242, 255, 0.38)')
-    grad.addColorStop(1, 'rgba(232, 242, 255, 0)')
+    grad.addColorStop(0, 'rgba(255, 255, 255, 0.92)')
+    grad.addColorStop(0.48, 'rgba(235, 244, 255, 0.42)')
+    grad.addColorStop(1, 'rgba(235, 244, 255, 0)')
   }
   octx.fillStyle = grad
   octx.beginPath()
@@ -51,7 +51,7 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     if (!enabled) return
     const canvas = canvasRef.current
     if (!canvas) return
-    const ctx = canvas.getContext('2d')
+    const ctx = canvas.getContext('2d', { alpha: true })
     if (!ctx) return
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -61,17 +61,17 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     let rafId = 0
     let paused = document.hidden
 
-    // Pre-render 3 soft-glow depth sprites once (faster than per-flake arc() and much gentler on eyes)
+    // Pre-rendered depth sprites: tiny crisp distant, medium soft mid, gentle bokeh foreground
     const sprites: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] = [
-      createSoftFlakeSprite(1.3, false),
-      createSoftFlakeSprite(2.2, true),
-      createSoftFlakeSprite(3.4, true),
+      createSoftFlakeSprite(1.4, false),
+      createSoftFlakeSprite(2.4, true),
+      createSoftFlakeSprite(3.6, true),
     ]
 
     const resize = () => {
       width = window.innerWidth
       height = window.innerHeight
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
       canvas.style.width = `${width}px`
@@ -81,61 +81,68 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
 
     resize()
 
-    // Balanced multi-depth calm snowfall (eye-friendly, never stops on scroll)
-    const flakeCount = width < 768 ? 28 : 46
+    // Slightly richer density while keeping opacity calm and eye-friendly
+    const flakeCount = width < 768 ? 44 : 74
     const flakes: Flake[] = Array.from({ length: flakeCount }, (_, idx) => {
       const r = idx / flakeCount
-      const layer: 0 | 1 | 2 = r < 0.5 ? 0 : r < 0.86 ? 1 : 2
+      const layer: 0 | 1 | 2 = r < 0.52 ? 0 : r < 0.86 ? 1 : 2
+
       if (layer === 0) {
         return {
           x: Math.random() * width,
           y: Math.random() * height,
-          size: 3.4 + Math.random() * 2.2,
+          size: 2.4 + Math.random() * 1.8,
           layer,
-          speedY: 0.24 + Math.random() * 0.3,
-          drift: 0.12 + Math.random() * 0.18,
+          speedY: 0.24 + Math.random() * 0.24,
+          driftAmp: 0.12 + Math.random() * 0.14,
           phase: Math.random() * Math.PI * 2,
-          phaseSpeed: 0.008 + Math.random() * 0.006,
-          alpha: 0.16 + Math.random() * 0.16,
+          phaseSpeed: 0.007 + Math.random() * 0.005,
+          alpha: 0.16 + Math.random() * 0.14,
           twinklePhase: Math.random() * Math.PI * 2,
         }
       }
+
       if (layer === 1) {
         return {
           x: Math.random() * width,
           y: Math.random() * height,
-          size: 6.5 + Math.random() * 3.5,
+          size: 4.8 + Math.random() * 2.4,
           layer,
-          speedY: 0.42 + Math.random() * 0.42,
-          drift: 0.22 + Math.random() * 0.28,
+          speedY: 0.42 + Math.random() * 0.3,
+          driftAmp: 0.22 + Math.random() * 0.2,
           phase: Math.random() * Math.PI * 2,
-          phaseSpeed: 0.01 + Math.random() * 0.008,
-          alpha: 0.24 + Math.random() * 0.2,
+          phaseSpeed: 0.009 + Math.random() * 0.006,
+          alpha: 0.22 + Math.random() * 0.16,
           twinklePhase: Math.random() * Math.PI * 2,
         }
       }
+
       return {
         x: Math.random() * width,
         y: Math.random() * height,
-        size: 11 + Math.random() * 5,
+        size: 8.2 + Math.random() * 3.2,
         layer,
-        speedY: 0.62 + Math.random() * 0.48,
-        drift: 0.32 + Math.random() * 0.34,
+        speedY: 0.58 + Math.random() * 0.34,
+        driftAmp: 0.3 + Math.random() * 0.24,
         phase: Math.random() * Math.PI * 2,
-        phaseSpeed: 0.012 + Math.random() * 0.008,
-        alpha: 0.18 + Math.random() * 0.18,
+        phaseSpeed: 0.011 + Math.random() * 0.006,
+        alpha: 0.11 + Math.random() * 0.11,
         twinklePhase: Math.random() * Math.PI * 2,
       }
     })
 
-    const drawFrame = (dt: number, animate: boolean) => {
+    const drawFrame = (dt: number, elapsedMs: number, animate: boolean) => {
       ctx.clearRect(0, 0, width, height)
+      // Gentle global wind wave so snow drifts naturally rather than stiffly
+      const breeze = Math.sin(elapsedMs * 0.00026) * 0.16 + 0.07
+
       for (const f of flakes) {
         if (animate) {
+          const layerWindScale = f.layer === 0 ? 0.55 : f.layer === 1 ? 0.85 : 1.15
           f.y += f.speedY * dt
           f.phase += f.phaseSpeed * dt
-          f.twinklePhase += 0.018 * dt
-          f.x += (Math.sin(f.phase) * f.drift + 0.06) * dt
+          f.twinklePhase += 0.012 * dt
+          f.x += (Math.sin(f.phase) * f.driftAmp + breeze * layerWindScale) * dt
 
           if (f.y > height + f.size) {
             f.y = -f.size
@@ -145,7 +152,7 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
           else if (f.x < -f.size) f.x = width + f.size
         }
 
-        const twinkle = 0.84 + 0.16 * Math.sin(f.twinklePhase)
+        const twinkle = 0.88 + 0.12 * Math.sin(f.twinklePhase)
         ctx.globalAlpha = f.alpha * twinkle
         const sprite = sprites[f.layer]
         const half = f.size * 0.5
@@ -155,26 +162,23 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     }
 
     if (reducedMotion) {
-      drawFrame(0, false)
+      drawFrame(0, 0, false)
       return
     }
 
     let lastTime = performance.now()
-    let lastDraw = 0
+    const originTime = lastTime
 
+    // Native full refresh-rate rAF for buttery-smooth continuous snowfall
     const tick = (now: number) => {
       if (paused) {
         rafId = 0
         return
       }
       rafId = requestAnimationFrame(tick)
-
-      // Smooth ~36fps cadence — silky continuous snow even while scrolling, minimal GPU footprint
-      if (now - lastDraw < 26) return
-      const dt = Math.min((now - lastTime) / 16.667, 2.5)
+      const dt = Math.min((now - lastTime) / 16.667, 2)
       lastTime = now
-      lastDraw = now
-      drawFrame(dt, true)
+      drawFrame(dt, now - originTime, true)
     }
 
     const start = () => {

@@ -10,6 +10,7 @@ import type {
   FranchiseRelation,
   FranchiseSplit,
   LengthPresetId,
+  MalAnimeStats,
   MoodPresetId,
   MoodRecommendationItem,
   SeriesOverallStats,
@@ -22,7 +23,7 @@ import type {
 } from '../types/anime'
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co'
-const CACHE_PREFIX = 'anivizyon_cache_v8_'
+const CACHE_PREFIX = 'anivizyon_cache_v9_'
 const CACHE_TTL_MS = 25 * 60 * 1000
 
 // Purge stale cache versions from localStorage on startup to prevent QuotaExceededError crashes
@@ -56,6 +57,7 @@ interface AniListRawRelationEdge {
   relationType: string
   node: {
     id: number
+    idMal?: number | null
     type: string
     format: string | null
     seasonYear: number | null
@@ -72,6 +74,7 @@ interface AniListRawRelationEdge {
 
 interface AniListRawMedia {
   id: number
+  idMal?: number | null
   title: {
     romaji: string
     english: string | null
@@ -128,6 +131,7 @@ interface AniListRawMedia {
 
 const RELATION_NODE_FIELDS = `
   id
+  idMal
   type
   format
   seasonYear
@@ -145,6 +149,7 @@ const RELATION_NODE_FIELDS = `
 
 const CARD_MEDIA_FRAGMENT = `
   id
+  idMal
   title {
     romaji
     english
@@ -212,6 +217,7 @@ const NESTED_RELATIONS_3 = `
 
 const DETAIL_MEDIA_FRAGMENT = `
   id
+  idMal
   title {
     romaji
     english
@@ -341,6 +347,7 @@ function toFranchiseRelation(
 ): FranchiseRelation {
   return {
     id: node.id,
+    idMal: node.idMal ?? null,
     relationType,
     title: node.title.english || node.title.romaji,
     format: node.format,
@@ -352,11 +359,86 @@ function toFranchiseRelation(
   }
 }
 
+const CONTINUATION_PART_RE =
+  /\b(part\s*[2-9]|part\s*(?:ii|iii|iv)|cour\s*[2-9]|2nd\s+cour|3rd\s+cour|2nd\s+half|final\s+chapters|kanketsu-hen)\b/i
+
+function extractExplicitSeasonNumber(title: string): string | null {
+  const m = title.match(/\b(?:season\s*(\d+)|(\d+)(?:nd|rd|th)\s+season|(final\s+season))\b/i)
+  if (!m) return null
+  if (m[3]) return 'final'
+  return m[1] || m[2] || null
+}
+
+/**
+ * Computes human-accurate logical season count and clean pill labels (e.g. AoT = 4 seasons:
+ * S1, S2, S3, S3 P2, S4, S4 P2; Spy x Family = 2 seasons: S1, S1 P2, S2) instead of counting
+ * split cours or 1-episode specials as separate seasons.
+ */
+export function analyzeLogicalSeasons(seasons: FranchiseRelation[]): {
+  logicalCount: number
+  labels: Map<number, string>
+} {
+  const labels = new Map<number, string>()
+  if (seasons.length === 0) {
+    return { logicalCount: 0, labels }
+  }
+
+  let seasonNum = 0
+  let partNum = 1
+  let prevExplicitTag: string | null = null
+
+  for (let i = 0; i < seasons.length; i++) {
+    const entry = seasons[i]
+    const explicitTag = extractExplicitSeasonNumber(entry.title)
+    const isContinuationPart =
+      i > 0 &&
+      (CONTINUATION_PART_RE.test(entry.title) ||
+        (explicitTag !== null && explicitTag === prevExplicitTag))
+
+    if (isContinuationPart) {
+      partNum += 1
+      labels.set(entry.id, `S${seasonNum} P${partNum}`)
+    } else {
+      seasonNum += 1
+      partNum = 1
+      labels.set(entry.id, `S${seasonNum}`)
+    }
+
+    if (explicitTag !== null) {
+      prevExplicitTag = explicitTag
+    } else if (!isContinuationPart) {
+      prevExplicitTag = null
+    }
+  }
+
+  return { logicalCount: Math.max(1, seasonNum), labels }
+}
+
+function isMainSeriesSeasonFormat(
+  format: string | null,
+  episodes: number | null,
+  allowTvShort = false,
+): boolean {
+  if (format === 'TV' || format === 'ONA') {
+    // Exclude 1-3 episode TV specials/prologues/OVAs from inflating main season counts
+    if (typeof episodes === 'number' && episodes > 0 && episodes <= 3) {
+      return false
+    }
+    return true
+  }
+  if (allowTvShort && format === 'TV_SHORT') {
+    return typeof episodes !== 'number' || episodes >= 4
+  }
+  return false
+}
+
 function extractFranchiseFromNestedRaw(raw: AniListRawMedia): FranchiseSplit {
+  const rootIsTvShort = raw.format === 'TV_SHORT'
   const visitedSeasons = new Set<number>([raw.id])
   const seasons: FranchiseRelation[] = [
     {
       id: raw.id,
+      idMal: raw.idMal ?? null,
       relationType: 'MAIN',
       title: raw.title.english || raw.title.romaji,
       format: raw.format,
@@ -375,13 +457,13 @@ function extractFranchiseFromNestedRaw(raw: AniListRawMedia): FranchiseSplit {
       const node = edge.node
       if (!node || node.type !== 'ANIME' || node.format === 'MUSIC') continue
       if (visitedSeasons.has(node.id)) continue
+      const isShortNonMain =
+        !isMainSeriesSeasonFormat(node.format, node.episodes, rootIsTvShort)
       if (
         edge.relationType === 'SIDE_STORY' ||
         edge.relationType === 'SPIN_OFF' ||
         edge.relationType === 'PARENT' ||
-        node.format === 'MOVIE' ||
-        node.format === 'OVA' ||
-        node.format === 'SPECIAL'
+        isShortNonMain
       ) {
         followUpsMap.set(node.id, toFranchiseRelation(node, edge.relationType))
       }
@@ -390,29 +472,48 @@ function extractFranchiseFromNestedRaw(raw: AniListRawMedia): FranchiseSplit {
 
   collectFollowUps(raw.relations?.edges)
 
-  const isCanonicalSeasonNode = (node: NonNullable<AniListRawRelationEdge['node']>): boolean => {
+  const isCanonicalSeasonNode = (
+    node: NonNullable<AniListRawRelationEdge['node']>,
+  ): boolean => {
     if (node.type !== 'ANIME') return false
-    if (node.format === 'TV' || node.format === 'TV_SHORT' || node.format === 'ONA') {
-      return true
-    }
-    // Include canonical TV-finale specials (e.g. Attack on Titan Final Chapters)
-    if (node.format === 'SPECIAL' && (node.episodes ?? 0) >= 1) {
-      const t = `${node.title.english ?? ''} ${node.title.romaji}`
-      return /\b(final|season|part|chapter|arc|hen)\b/i.test(t)
-    }
-    return false
+    return isMainSeriesSeasonFormat(node.format, node.episodes, rootIsTvShort)
   }
 
-  // Walk backwards along nested PREQUEL TV edges
+  // Walk backwards along nested PREQUEL TV edges (bridging across a sequel/prequel MOVIE or SPECIAL if needed)
   let backEdges = raw.relations?.edges
-  for (let i = 0; i < 4 && backEdges; i++) {
-    const prevEdge = backEdges.find(
+  for (let i = 0; i < 6 && backEdges; i++) {
+    let prevEdge = backEdges.find(
       (e) =>
         e.relationType === 'PREQUEL' &&
         e.node &&
         isCanonicalSeasonNode(e.node) &&
         !visitedSeasons.has(e.node.id),
     )
+    if (!prevEdge) {
+      const bridgeNode = backEdges.find(
+        (e) =>
+          e.relationType === 'PREQUEL' &&
+          e.node?.type === 'ANIME' &&
+          (e.node.format === 'MOVIE' || e.node.format === 'SPECIAL' || e.node.format === 'OVA') &&
+          !visitedSeasons.has(e.node.id),
+      )
+      if (bridgeNode?.node) {
+        const beforeBridge = bridgeNode.node.relations?.edges?.find(
+          (e) =>
+            e.relationType === 'PREQUEL' &&
+            e.node &&
+            isCanonicalSeasonNode(e.node) &&
+            !visitedSeasons.has(e.node.id),
+        )
+        if (beforeBridge?.node) {
+          followUpsMap.set(
+            bridgeNode.node.id,
+            toFranchiseRelation(bridgeNode.node, 'PREQUEL'),
+          )
+          prevEdge = beforeBridge
+        }
+      }
+    }
     if (!prevEdge?.node) break
     visitedSeasons.add(prevEdge.node.id)
     seasons.unshift(toFranchiseRelation(prevEdge.node, 'PREQUEL'))
@@ -420,9 +521,9 @@ function extractFranchiseFromNestedRaw(raw: AniListRawMedia): FranchiseSplit {
     backEdges = prevEdge.node.relations?.edges
   }
 
-  // Walk forwards along nested SEQUEL edges (also bridges across a canonical sequel movie if it leads to the next TV season)
+  // Walk forwards along nested SEQUEL TV edges (bridges across MOVIE/SPECIAL/OVA to reach the next TV season without counting them as seasons)
   let forwardEdges = raw.relations?.edges
-  for (let i = 0; i < 6 && forwardEdges; i++) {
+  for (let i = 0; i < 8 && forwardEdges; i++) {
     let nextEdge = forwardEdges.find(
       (e) =>
         e.relationType === 'SEQUEL' &&
@@ -431,28 +532,27 @@ function extractFranchiseFromNestedRaw(raw: AniListRawMedia): FranchiseSplit {
         !visitedSeasons.has(e.node.id),
     )
     if (!nextEdge) {
-      // Check if a sequel MOVIE bridges directly to the next TV season (e.g. Demon Slayer Mugen Train)
-      const bridgeMovie = forwardEdges.find(
+      const bridgeNode = forwardEdges.find(
         (e) =>
           e.relationType === 'SEQUEL' &&
           e.node?.type === 'ANIME' &&
-          e.node.format === 'MOVIE' &&
+          (e.node.format === 'MOVIE' || e.node.format === 'SPECIAL' || e.node.format === 'OVA') &&
           !visitedSeasons.has(e.node.id),
       )
-      if (bridgeMovie?.node) {
-        const afterMovie = bridgeMovie.node.relations?.edges?.find(
+      if (bridgeNode?.node) {
+        followUpsMap.set(
+          bridgeNode.node.id,
+          toFranchiseRelation(bridgeNode.node, 'SEQUEL'),
+        )
+        const afterBridge = bridgeNode.node.relations?.edges?.find(
           (e) =>
             e.relationType === 'SEQUEL' &&
             e.node &&
             isCanonicalSeasonNode(e.node) &&
             !visitedSeasons.has(e.node.id),
         )
-        if (afterMovie?.node) {
-          followUpsMap.set(
-            bridgeMovie.node.id,
-            toFranchiseRelation(bridgeMovie.node, 'SEQUEL'),
-          )
-          nextEdge = afterMovie
+        if (afterBridge?.node) {
+          nextEdge = afterBridge
         }
       }
     }
@@ -478,10 +578,12 @@ function extractFranchiseFromNestedRaw(raw: AniListRawMedia): FranchiseSplit {
 export function extractInstantFranchiseFromItem(item: AnimeItem): FranchiseSplit {
   if (item.franchise) return item.franchise
 
+  const rootIsTvShort = item.format === 'TV_SHORT'
   const visitedSeasons = new Set<number>([item.id])
   const seasons: FranchiseRelation[] = [
     {
       id: item.id,
+      idMal: item.idMal ?? null,
       relationType: 'MAIN',
       title: item.title.english || item.title.romaji,
       format: item.format,
@@ -497,7 +599,7 @@ export function extractInstantFranchiseFromItem(item: AnimeItem): FranchiseSplit
   for (const rel of item.relations) {
     if (
       (rel.relationType === 'PREQUEL' || rel.relationType === 'SEQUEL') &&
-      (rel.format === 'TV' || rel.format === 'TV_SHORT' || rel.format === 'ONA') &&
+      isMainSeriesSeasonFormat(rel.format, rel.episodes, rootIsTvShort) &&
       !visitedSeasons.has(rel.id)
     ) {
       visitedSeasons.add(rel.id)
@@ -567,6 +669,7 @@ function mapRawMedia(raw: AniListRawMedia, includeDeepFranchise = false): AnimeI
 
   return {
     id: raw.id,
+    idMal: raw.idMal ?? null,
     title: raw.title,
     description: raw.description || '',
     coverImage: raw.coverImage.extraLarge || raw.coverImage.large || '',
@@ -1291,7 +1394,7 @@ export async function fetchAnimeDetailById(id: number): Promise<AnimeItem | null
     const data = await queryAniList<{ Media: AniListRawMedia }>(
       query,
       { id },
-      `detail_v6_${id}`,
+      `detail_v7_${id}`,
     )
     const mapped = mapRawMedia(data.Media, true)
     indexAnimeItems([mapped])
@@ -1325,7 +1428,7 @@ export async function extendFranchiseTail(
     const data = await queryAniList<{ Media: AniListRawMedia }>(
       query,
       { id: tail.id },
-      `franchise_tail_${tail.id}`,
+      `franchise_tail_v2_${tail.id}`,
       { priority: 'low' },
     )
     const tailSplit = extractFranchiseFromNestedRaw(data.Media)
@@ -2633,9 +2736,35 @@ export async function fetchSeasonArchive(
   }
 }
 
+const malStatsMemoryCache = new Map<number, MalAnimeStats | null>()
+
+export async function fetchMalStatsForAnime(
+  malId: number | null | undefined,
+): Promise<MalAnimeStats | null> {
+  if (!malId || !Number.isInteger(malId) || malId <= 0) return null
+  if (malStatsMemoryCache.has(malId)) {
+    return malStatsMemoryCache.get(malId) ?? null
+  }
+  try {
+    const res = await fetch(`/api/anime-stats?malId=${malId}`, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as MalAnimeStats
+    const normalized: MalAnimeStats | null =
+      data && (data.members || data.score) ? data : null
+    malStatsMemoryCache.set(malId, normalized)
+    return normalized
+  } catch {
+    return null
+  }
+}
+
 export function computeSeriesOverallStats(
   anime: AnimeItem,
   franchise: FranchiseSplit,
+  malStats?: MalAnimeStats | null,
 ): SeriesOverallStats {
   const seasons =
     franchise.seasons.length > 0
@@ -2643,6 +2772,7 @@ export function computeSeriesOverallStats(
       : [
           {
             id: anime.id,
+            idMal: anime.idMal ?? null,
             relationType: 'MAIN',
             title: anime.title.english || anime.title.romaji,
             format: anime.format,
@@ -2659,8 +2789,12 @@ export function computeSeriesOverallStats(
   let hasUnknownSeasonEpisodes = false
   const years: number[] = []
   const scores: number[] = []
+  let peakPopularity = anime.popularity ?? 0
 
   for (const s of seasons) {
+    if (s.popularity > peakPopularity) {
+      peakPopularity = s.popularity
+    }
     if (typeof s.episodes === 'number' && s.episodes > 0) {
       knownEpSum += s.episodes
       knownEpCount += 1
@@ -2698,14 +2832,19 @@ export function computeSeriesOverallStats(
       ? Math.round(scores.reduce((acc, v) => acc + v, 0) / scores.length)
       : anime.averageScore
   const peakScore = scores.length > 0 ? Math.max(...scores) : anime.averageScore
+  const { logicalCount } = analyzeLogicalSeasons(seasons)
+  const rootMalId = seasons[0]?.idMal ?? anime.idMal ?? null
 
   return {
     totalEpisodes: knownEpCount > 0 ? knownEpSum : anime.episodes,
-    seasonCount: seasons.length,
+    seasonCount: logicalCount,
     followUpCount: franchise.followUps.length,
     yearRange,
     averageScore,
     peakScore,
+    peakPopularity,
+    rootMalId,
+    malStats: malStats ?? null,
     hasUnknownSeasonEpisodes,
     seasons,
     followUps: franchise.followUps,
@@ -2719,7 +2858,7 @@ const fullSeriesBundleCache = new Map<
 
 /**
  * Resolves the FULL franchise chain (extending beyond AniList's 3-level nested relation cap)
- * so comparisons and detail summaries show overall series totals (e.g. AoT = 89 episodes across all seasons, not just S1's 25).
+ * and fetches verified MyAnimeList member/favorite stats for accurate comparisons.
  */
 export async function fetchFullSeriesBundle(
   animeId: number,
@@ -2733,7 +2872,7 @@ export async function fetchFullSeriesBundle(
   let franchise: FranchiseSplit =
     detail.franchise ?? extractInstantFranchiseFromItem(detail)
 
-  // Walk up to 3 extra tail hops so long series (AoT 7 parts, Demon Slayer, MHA, etc.) are fully summed
+  // Walk up to 3 extra tail hops so long series (AoT, Demon Slayer, MHA, etc.) are fully summed
   for (let hop = 0; hop < 3; hop++) {
     if (franchise.seasons.length < 2) break
     const extended = await extendFranchiseTail(franchise)
@@ -2741,8 +2880,11 @@ export async function fetchFullSeriesBundle(
     franchise = extended
   }
 
+  const rootMalId = franchise.seasons[0]?.idMal ?? detail.idMal ?? null
+  const malStats = await fetchMalStatsForAnime(rootMalId)
+
   const enrichedAnime: AnimeItem = { ...detail, franchise }
-  const stats = computeSeriesOverallStats(enrichedAnime, franchise)
+  const stats = computeSeriesOverallStats(enrichedAnime, franchise, malStats)
   const bundle = { anime: enrichedAnime, stats }
   fullSeriesBundleCache.set(animeId, bundle)
   return bundle

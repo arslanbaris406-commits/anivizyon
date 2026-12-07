@@ -1,9 +1,7 @@
 import {
   ArrowLeft,
   CalendarDots,
-  Check,
   CheckCircle,
-  Clock,
   DiceFive,
   DotsSixVertical,
   DownloadSimple,
@@ -32,25 +30,17 @@ import {
   getPosterPlaceholderSvg,
   translateFormat,
 } from '../data/turkishTaxonomy'
-import { fetchWeeklyAiringSchedule } from '../services/anilist'
 import type {
   AnimeItem,
   ExploreSubMode,
   HubTabId,
   WatchProgressEntry,
   WatchStatus,
-  WeeklyScheduleEntry,
 } from '../types/anime'
 import { exportTop10RankingPng } from '../utils/exportTop10Poster'
-import {
-  formatIstanbulClockTime,
-  getIstanbulWeekBoundsSeconds,
-  getIstanbulWeekday,
-  getTodayIstanbulWeekday,
-  warmupTemporal,
-} from '../utils/webPlatform'
 import { CastAndOstPanel } from './CastAndOstPanel'
 import { ExploreToolsPanel } from './ExploreToolsPanel'
+import { ScheduleBoard } from './ScheduleBoard'
 import { WhatToWatchPanel } from './WhatToWatchPanel'
 
 interface DiscoveryHubProps {
@@ -115,16 +105,6 @@ const HUB_TABS: Array<{
   },
 ]
 
-const WEEKDAYS: Array<{ iso: number; short: string; full: string }> = [
-  { iso: 1, short: 'Pzt', full: 'Pazartesi' },
-  { iso: 2, short: 'Sal', full: 'Salı' },
-  { iso: 3, short: 'Çar', full: 'Çarşamba' },
-  { iso: 4, short: 'Per', full: 'Perşembe' },
-  { iso: 5, short: 'Cum', full: 'Cuma' },
-  { iso: 6, short: 'Cmt', full: 'Cumartesi' },
-  { iso: 7, short: 'Paz', full: 'Pazar' },
-]
-
 const STATUS_META: Record<
   WatchStatus,
   { label: string; activeClass: string; badgeClass: string }
@@ -144,36 +124,6 @@ const STATUS_META: Record<
     activeClass: 'border-emerald-400/75 bg-emerald-500/25 text-white',
     badgeClass: 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200',
   },
-}
-
-function formatRelativeAirStatus(airingAt: number, nowSec: number): {
-  label: string
-  aired: boolean
-} {
-  const diffSec = airingAt - nowSec
-  if (diffSec <= 0) {
-    const agoMin = Math.floor(Math.abs(diffSec) / 60)
-    if (agoMin < 60) return { label: `${Math.max(1, agoMin)} dk önce yayınlandı`, aired: true }
-    const agoHours = Math.floor(agoMin / 60)
-    if (agoHours < 24) return { label: `${agoHours} sa önce yayınlandı`, aired: true }
-    return { label: 'Bu hafta yayınlandı', aired: true }
-  }
-  const mins = Math.ceil(diffSec / 60)
-  if (mins < 60) return { label: `${mins} dk kaldı`, aired: false }
-  const hours = Math.floor(mins / 60)
-  const remMins = mins % 60
-  if (hours < 24) {
-    return {
-      label: remMins > 0 ? `${hours} sa ${remMins} dk kaldı` : `${hours} sa kaldı`,
-      aired: false,
-    }
-  }
-  const days = Math.floor(hours / 24)
-  const remHours = hours % 24
-  return {
-    label: remHours > 0 ? `${days} gün ${remHours} sa kaldı` : `${days} gün kaldı`,
-    aired: false,
-  }
 }
 
 export const DiscoveryHub = memo(function DiscoveryHub({
@@ -199,73 +149,6 @@ export const DiscoveryHub = memo(function DiscoveryHub({
   onNotify,
 }: DiscoveryHubProps) {
   const hubTabRefs = useRef<Array<HTMLButtonElement | null>>([])
-  const dayTabRefs = useRef<Array<HTMLButtonElement | null>>([])
-
-  // ── 1. Weekly Airing Schedule state ──────────────────────────────────────────
-  const [todayIso] = useState<number>(() => getTodayIstanbulWeekday())
-  const [selectedDay, setSelectedDay] = useState<number>(() => getTodayIstanbulWeekday())
-  const [dayDateLabels, setDayDateLabels] = useState<Record<number, string>>({})
-  const [scheduleEntries, setScheduleEntries] = useState<WeeklyScheduleEntry[]>([])
-  const [scheduleLoading, setScheduleLoading] = useState(false)
-  const [scheduleLoaded, setScheduleLoaded] = useState(false)
-  const [onlyMyListSchedule, setOnlyMyListSchedule] = useState(false)
-  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000))
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNowSec(Math.floor(Date.now() / 1000))
-    }, 60_000)
-    return () => window.clearInterval(timer)
-  }, [])
-
-  useEffect(() => {
-    if (activeTab !== 'schedule' || scheduleLoaded) return
-    let active = true
-
-    const loadSchedule = async () => {
-      setScheduleLoading(true)
-      try {
-        await warmupTemporal()
-        const bounds = await getIstanbulWeekBoundsSeconds()
-        if (!active) return
-        setDayDateLabels(bounds.dayDateLabels)
-        const res = await fetchWeeklyAiringSchedule(bounds.startSec, bounds.endSec)
-        if (!active) return
-        setScheduleEntries(res.items)
-        setScheduleLoaded(true)
-      } finally {
-        if (active) setScheduleLoading(false)
-      }
-    }
-
-    void loadSchedule()
-    return () => {
-      active = false
-    }
-  }, [activeTab, scheduleLoaded])
-
-  const entriesByDay = useMemo(() => {
-    const map: Record<number, WeeklyScheduleEntry[]> = {
-      1: [],
-      2: [],
-      3: [],
-      4: [],
-      5: [],
-      6: [],
-      7: [],
-    }
-    for (const entry of scheduleEntries) {
-      if (onlyMyListSchedule && !myListIds.has(entry.anime.id)) continue
-      const isoDay = getIstanbulWeekday(entry.airingAt)
-      map[isoDay].push(entry)
-    }
-    return map
-  }, [scheduleEntries, onlyMyListSchedule, myListIds])
-
-  const currentDayEntries = useMemo(
-    () => entriesByDay[selectedDay] ?? [],
-    [entriesByDay, selectedDay],
-  )
 
   // ── 2. My List & Episode Tracker + Press-and-Hold Drag-and-Drop ─────────────
   const [statusFilter, setStatusFilter] = useState<'all' | WatchStatus>('all')
@@ -652,22 +535,6 @@ export const DiscoveryHub = memo(function DiscoveryHub({
     btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
-  const handleDayTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, idx: number) => {
-    let next = idx
-    if (event.key === 'ArrowRight') next = (idx + 1) % WEEKDAYS.length
-    else if (event.key === 'ArrowLeft') next = (idx - 1 + WEEKDAYS.length) % WEEKDAYS.length
-    else if (event.key === 'Home') next = 0
-    else if (event.key === 'End') next = WEEKDAYS.length - 1
-    else return
-
-    event.preventDefault()
-    const targetDay = WEEKDAYS[next]
-    setSelectedDay(targetDay.iso)
-    const btn = dayTabRefs.current[next]
-    btn?.focus()
-    btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }
-
   const activeHubMeta = HUB_TABS.find((t) => t.id === activeTab) ?? HUB_TABS[0]
 
   return (
@@ -756,217 +623,21 @@ export const DiscoveryHub = memo(function DiscoveryHub({
       </div>
 
       {/* ════════════════════════════════════════════════════════════════════════
-          TAB PANEL 1: HAFTALIK YAYIN TAKVİMİ (SAAT AKIŞLI YENİ TASARIM)
+          TAB PANEL 1: HAFTALIK YAYIN TAKVİMİ (SADE VE HIZLI)
       ════════════════════════════════════════════════════════════════════════ */}
       <div
         role="tabpanel"
         aria-labelledby="hub-tab-schedule"
         hidden={activeTab !== 'schedule'}
       >
-        <div className="bezel-outer">
-          <div className="bezel-inner p-4 sm:p-6">
-            {/* Weekday Tablist + Only My List toggle */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-              <div
-                role="tablist"
-                aria-label="Haftanın günleri (Türkiye saati)"
-                className="hub-tablist flex flex-1 items-center gap-1.5 overflow-x-auto pb-1"
-              >
-                {WEEKDAYS.map((day, idx) => {
-                  const isSelected = selectedDay === day.iso
-                  const isToday = todayIso === day.iso
-                  const count = entriesByDay[day.iso]?.length ?? 0
-                  const dateLabel = dayDateLabels[day.iso]
-
-                  return (
-                    <button
-                      key={day.iso}
-                      ref={(el) => {
-                        dayTabRefs.current[idx] = el
-                      }}
-                      id={`day-tab-${day.iso}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={isSelected}
-                      tabIndex={isSelected ? 0 : -1}
-                      onKeyDown={(e) => handleDayTabKeyDown(e, idx)}
-                      onClick={(e) => {
-                        setSelectedDay(day.iso)
-                        e.currentTarget.scrollIntoView({
-                          block: 'nearest',
-                          inline: 'nearest',
-                        })
-                      }}
-                      className={`hub-tab relative flex min-w-[74px] shrink-0 cursor-pointer flex-col items-center rounded-xl border px-2.5 py-2 text-center fluid-transition ${
-                        isSelected
-                          ? 'border-rose-400/65 bg-rose-500/20 text-white'
-                          : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:bg-white/[0.07] hover:text-white'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-bold">{day.short}</span>
-                        {isToday && (
-                          <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-emerald-200">
-                            Bugün
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-400">
-                        {dateLabel && <span>{dateLabel}</span>}
-                        {!scheduleLoading && (
-                          <span className="rounded bg-white/10 px-1 text-[9px] font-semibold text-slate-200">
-                            {count}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-
-              <button
-                type="button"
-                aria-pressed={onlyMyListSchedule}
-                onClick={() => setOnlyMyListSchedule((prev) => !prev)}
-                className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold fluid-transition ${
-                  onlyMyListSchedule
-                    ? 'border-violet-400/65 bg-violet-500/25 text-white'
-                    : 'border-white/12 bg-white/[0.04] text-slate-300 hover:border-white/25 hover:text-white'
-                }`}
-              >
-                <ListChecks size={14} weight="light" aria-hidden="true" />
-                <span>Sadece Listem</span>
-              </button>
-            </div>
-
-            {/* Active Day Header */}
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Clock size={15} weight="light" className="text-rose-400" aria-hidden="true" />
-                <h2 className="font-display text-sm font-bold text-white sm:text-base">
-                  {WEEKDAYS.find((d) => d.iso === selectedDay)?.full}
-                  {dayDateLabels[selectedDay] ? ` • ${dayDateLabels[selectedDay]}` : ''}
-                </h2>
-                <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium text-slate-300">
-                  TSİ
-                </span>
-              </div>
-              <span className="text-xs font-medium text-slate-400">
-                {currentDayEntries.length} bölüm • Detay için karta tıkla
-              </span>
-            </div>
-
-            {/* Sleek Compact Poster-Tile Schedule Grid */}
-            {scheduleLoading ? (
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-                {Array.from({ length: 8 }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    className="h-44 animate-pulse rounded-2xl border border-white/10 bg-white/[0.04]"
-                  />
-                ))}
-              </div>
-            ) : currentDayEntries.length === 0 ? (
-              <div className="mt-5 rounded-2xl border border-dashed border-white/15 bg-white/[0.02] px-4 py-10 text-center">
-                <p className="text-sm font-medium text-slate-200">
-                  {onlyMyListSchedule
-                    ? 'Bu gün listendeki animelerden yeni bölüm görünmüyor.'
-                    : 'Bu gün için planlanmış popüler yayın bulunamadı.'}
-                </p>
-                {onlyMyListSchedule && (
-                  <button
-                    type="button"
-                    onClick={() => setOnlyMyListSchedule(false)}
-                    className="mt-3 cursor-pointer rounded-xl border border-rose-400/50 bg-rose-500/20 px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-500/30"
-                  >
-                    Tüm Yayınları Göster
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-                {currentDayEntries.map((entry) => {
-                  const title = getDisplayTitle(entry.anime)
-                  const clock = formatIstanbulClockTime(entry.airingAt)
-                  const rel = formatRelativeAirStatus(entry.airingAt, nowSec)
-                  const inList = myListIds.has(entry.anime.id)
-                  const shouldBlur = safeMode && entry.anime.isEcchi
-
-                  return (
-                    <article
-                      key={entry.id}
-                      className="anime-card group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#101423]/95 fluid-transition hover:-translate-y-0.5 hover:border-rose-400/45"
-                    >
-                      <div className="relative h-28 w-full overflow-hidden bg-slate-900 sm:h-32">
-                        <img
-                          src={entry.anime.bannerImage || entry.anime.coverImage}
-                          alt={title}
-                          loading="lazy"
-                          decoding="async"
-                          onError={(e) => {
-                            e.currentTarget.src = getPosterPlaceholderSvg(title)
-                          }}
-                          className={`h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 ${
-                            shouldBlur ? 'scale-110 blur-md' : ''
-                          }`}
-                        />
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#101423] via-[#101423]/25 to-black/45"
-                        />
-
-                        {/* Top-left TSİ Clock Badge */}
-                        <span className="pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/80 px-2 py-0.5 font-mono text-[11px] font-extrabold tabular-nums text-white">
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              rel.aired ? 'bg-emerald-400' : 'bg-rose-400'
-                            }`}
-                          />
-                          {clock}
-                        </span>
-
-                        {/* Top-right Episode Badge */}
-                        <span className="pointer-events-none absolute right-2 top-2 rounded-lg border border-white/12 bg-black/78 px-2 py-0.5 text-[10px] font-bold text-rose-200">
-                          {entry.episode}. Böl
-                        </span>
-                      </div>
-
-                      <div className="flex flex-1 items-center justify-between gap-2 px-3 py-2.5">
-                        <h3 className="min-w-0 flex-1">
-                          <button
-                            type="button"
-                            onClick={() => onOpenDetail(entry.anime)}
-                            className="card-link line-clamp-2 cursor-pointer text-left text-xs font-bold leading-snug text-white hover:text-rose-200 sm:text-[13px]"
-                          >
-                            {title}
-                          </button>
-                        </h3>
-
-                        <button
-                          type="button"
-                          onClick={() => onToggleMyList(entry.anime)}
-                          aria-label={inList ? `${title} listemde` : `${title} listeme ekle`}
-                          title={inList ? 'Listemden çıkar' : 'Listeme ekle'}
-                          className={`card-action inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border fluid-transition ${
-                            inList
-                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                              : 'border-white/12 bg-white/[0.05] text-slate-300 hover:border-rose-400/60 hover:bg-rose-500/20 hover:text-white'
-                          }`}
-                        >
-                          {inList ? (
-                            <Check size={12} weight="bold" aria-hidden="true" />
-                          ) : (
-                            <Plus size={12} weight="bold" aria-hidden="true" />
-                          )}
-                        </button>
-                      </div>
-                    </article>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        </div>
+        {activeTab === 'schedule' && (
+          <ScheduleBoard
+            safeMode={safeMode}
+            myListIds={myListIds}
+            onOpenDetail={onOpenDetail}
+            onToggleMyList={onToggleMyList}
+          />
+        )}
       </div>
 
       {/* ════════════════════════════════════════════════════════════════════════

@@ -17,6 +17,7 @@ import {
 } from './api/_lib/communityStore.ts'
 import { readJsonBody, sendJson } from './api/_lib/http.ts'
 import { fetchThemesServerSide } from './api/_lib/malThemes.ts'
+import { fetchMalStatsServerSide } from './api/_lib/malStats.ts'
 import statsHandler from './api/stats.ts'
 import {
   ALLOWED_IMAGE_HOSTS,
@@ -159,6 +160,33 @@ function createCommunityMiddleware() {
         security: 'hmac-cookie+csrf+ratelimit',
       })
       return
+    }
+
+    if (req.method === 'GET' && cleanPath === '/api/anime-stats') {
+      const rl = await checkRateLimit(`malstats:${getClientIp(req)}`, 80, 60)
+      if (!rl.allowed) {
+        sendJson(res, 429, { error: 'Rate limit exceeded' })
+        return
+      }
+      try {
+        const parsed = new URL(reqUrl, 'http://localhost')
+        const rawMal = parsed.searchParams.get('malId')
+        const malId = rawMal ? Number(rawMal) : null
+        if (malId === null || !Number.isInteger(malId) || malId <= 0 || malId > 10_000_000) {
+          sendJson(res, 400, { error: 'Invalid malId' })
+          return
+        }
+        const malStats = await fetchMalStatsServerSide(malId)
+        sendJson(
+          res,
+          200,
+          malStats ?? { malId, members: null, favorites: null, score: null, scoredBy: null },
+        )
+        return
+      } catch {
+        sendJson(res, 200, { malId: null, members: null, favorites: null, score: null, scoredBy: null })
+        return
+      }
     }
 
     if (req.method === 'GET' && cleanPath === '/api/anime-themes') {

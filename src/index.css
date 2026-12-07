@@ -34,7 +34,7 @@
   --font-display: "Outfit", "Noto Sans JP", system-ui, sans-serif;
   --font-body: "Plus Jakarta Sans", "Noto Sans JP", system-ui, sans-serif;
 
-  --ease-fluid: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
 
   --color-scrollbar-track: #07080f;
   --color-scrollbar-thumb: #313954;
@@ -475,7 +475,7 @@ h4,
 /* Fluid custom transitions (GPU-safe, avoid animating box-shadow) */
 .fluid-transition {
   transition-property: transform, opacity, background-color, border-color, color;
-  transition-duration: 320ms;
+  transition-duration: 220ms;
   transition-timing-function: var(--ease-fluid);
 }
 
@@ -541,7 +541,7 @@ h4,
 
 .panel-animate {
   @media (prefers-reduced-motion: no-preference) {
-    animation: panel-reveal 320ms var(--ease-fluid) both;
+    animation: panel-reveal 240ms var(--ease-fluid) both;
   }
 }
 
@@ -732,10 +732,10 @@ h4,
   border-radius: 999px;
 }
 
-/* Spacious Cinema Native modal <dialog> styling & GPU-only Top-Layer animations (per animate-to-from-top-layer guide) */
+/* Focused, Clean Native modal <dialog> styling & GPU-only Top-Layer animations (per animate-to-from-top-layer guide) */
 dialog.anime-dialog {
   margin: auto;
-  max-width: min(940px, calc(100vw - 1rem));
+  max-width: min(820px, calc(100vw - 1.25rem));
   max-height: min(90dvh, 840px);
   width: 100%;
   padding: 0;
@@ -745,14 +745,14 @@ dialog.anime-dialog {
   overflow: visible;
   opacity: 0;
   transition-property: opacity, transform, display, overlay;
-  transition-duration: 0.21s;
+  transition-duration: 0.22s;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   transition-behavior: allow-discrete;
 }
 
 @media (min-width: 640px) {
   dialog.anime-dialog {
-    max-width: min(940px, calc(100vw - 2rem));
+    max-width: min(820px, calc(100vw - 2rem));
     max-height: min(88dvh, 840px);
   }
 }

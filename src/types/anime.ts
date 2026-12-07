@@ -42,6 +42,7 @@ export interface AnimeRecommendation {
 
 export interface FranchiseRelation {
   id: number
+  idMal?: number | null
   relationType: string
   title: string
   format: string | null
@@ -57,6 +58,14 @@ export interface FranchiseSplit {
   followUps: FranchiseRelation[]
 }
 
+export interface MalAnimeStats {
+  malId: number | null
+  members: number | null
+  favorites: number | null
+  score: number | null
+  scoredBy: number | null
+}
+
 export interface SeriesOverallStats {
   totalEpisodes: number | null
   seasonCount: number
@@ -64,6 +73,9 @@ export interface SeriesOverallStats {
   yearRange: string
   averageScore: number | null
   peakScore: number | null
+  peakPopularity: number
+  rootMalId: number | null
+  malStats?: MalAnimeStats | null
   hasUnknownSeasonEpisodes: boolean
   seasons: FranchiseRelation[]
   followUps: FranchiseRelation[]
@@ -71,6 +83,7 @@ export interface SeriesOverallStats {
 
 export interface AnimeItem {
   id: number
+  idMal?: number | null
   title: AnimeTitle
   turkishTagline?: string
   description: string

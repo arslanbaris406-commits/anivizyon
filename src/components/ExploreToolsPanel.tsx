@@ -729,10 +729,17 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
                 {(() => {
                   const leftScore = compareMetrics.left.averageScore ?? 0
                   const rightScore = compareMetrics.right.averageScore ?? 0
-                  const leftPop = leftAnime.popularity ?? 0
-                  const rightPop = rightAnime.popularity ?? 0
-                  const leftFav = leftAnime.favourites ?? 0
-                  const rightFav = rightAnime.favourites ?? 0
+                  const leftMal = compareMetrics.left.malStats
+                  const rightMal = compareMetrics.right.malStats
+                  const bothHaveMalMembers = Boolean(leftMal?.members && rightMal?.members)
+                  const leftViewers = bothHaveMalMembers
+                    ? (leftMal?.members ?? 0)
+                    : (leftMal?.members ?? compareMetrics.left.peakPopularity)
+                  const rightViewers = bothHaveMalMembers
+                    ? (rightMal?.members ?? 0)
+                    : (rightMal?.members ?? compareMetrics.right.peakPopularity)
+                  const leftFav = leftMal?.favorites ?? leftAnime.favourites ?? 0
+                  const rightFav = rightMal?.favorites ?? rightAnime.favourites ?? 0
                   const leftEps = compareMetrics.left.totalEpisodes ?? 0
                   const rightEps = compareMetrics.right.totalEpisodes ?? 0
 
@@ -749,41 +756,61 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
                       label: 'Ortalama Puan',
                       leftVal: leftScore ? `%${leftScore}` : '—',
                       rightVal: rightScore ? `%${rightScore}` : '—',
-                      leftSub:
+                      leftSub: [
+                        leftMal?.score ? `MAL ${leftMal.score.toFixed(2)}` : null,
                         compareMetrics.left.seasonCount > 1 && compareMetrics.left.peakScore
-                          ? `Zirve: %${compareMetrics.left.peakScore}`
-                          : undefined,
-                      rightSub:
+                          ? `Zirve %${compareMetrics.left.peakScore}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' • ') || undefined,
+                      rightSub: [
+                        rightMal?.score ? `MAL ${rightMal.score.toFixed(2)}` : null,
                         compareMetrics.right.seasonCount > 1 && compareMetrics.right.peakScore
-                          ? `Zirve: %${compareMetrics.right.peakScore}`
-                          : undefined,
+                          ? `Zirve %${compareMetrics.right.peakScore}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' • ') || undefined,
                       leftNum: leftScore,
                       rightNum: rightScore,
                     },
                     {
-                      label: 'İzleyici (AniList)',
-                      leftVal: `${leftPop.toLocaleString('tr-TR')}`,
-                      rightVal: `${rightPop.toLocaleString('tr-TR')}`,
-                      leftNum: leftPop,
-                      rightNum: rightPop,
+                      label: leftMal?.members || rightMal?.members ? 'İzleyici (MAL)' : 'İzleyici (AniList)',
+                      leftVal: leftViewers > 0 ? leftViewers.toLocaleString('tr-TR') : '—',
+                      rightVal: rightViewers > 0 ? rightViewers.toLocaleString('tr-TR') : '—',
+                      leftSub:
+                        leftMal?.members && compareMetrics.left.peakPopularity > 0
+                          ? `AniList: ${compareMetrics.left.peakPopularity.toLocaleString('tr-TR')}`
+                          : !leftMal?.members && rightMal?.members
+                            ? 'AniList verisi'
+                            : undefined,
+                      rightSub:
+                        rightMal?.members && compareMetrics.right.peakPopularity > 0
+                          ? `AniList: ${compareMetrics.right.peakPopularity.toLocaleString('tr-TR')}`
+                          : !rightMal?.members && leftMal?.members
+                            ? 'AniList verisi'
+                            : undefined,
+                      leftNum: leftViewers,
+                      rightNum: rightViewers,
                     },
                     {
-                      label: 'Favori Sayısı',
-                      leftVal: leftFav > 0 ? `${leftFav.toLocaleString('tr-TR')}` : '—',
-                      rightVal: rightFav > 0 ? `${rightFav.toLocaleString('tr-TR')}` : '—',
+                      label: leftMal?.favorites || rightMal?.favorites ? 'Favori (MAL)' : 'Favori Sayısı',
+                      leftVal: leftFav > 0 ? leftFav.toLocaleString('tr-TR') : '—',
+                      rightVal: rightFav > 0 ? rightFav.toLocaleString('tr-TR') : '—',
                       leftNum: leftFav,
                       rightNum: rightFav,
                     },
                     {
-                      label: 'Toplam Bölüm',
+                      label: 'Ana Seri & Bölüm',
                       leftVal: leftEps
                         ? `${leftEps.toLocaleString('tr-TR')}${compareMetrics.left.hasUnknownSeasonEpisodes ? '+' : ''} Bölüm`
                         : 'Sürüyor',
                       rightVal: rightEps
                         ? `${rightEps.toLocaleString('tr-TR')}${compareMetrics.right.hasUnknownSeasonEpisodes ? '+' : ''} Bölüm`
                         : 'Sürüyor',
-                      leftSub: `${formatEstHours(compareMetrics.left.totalEpisodes, leftAnime.duration)} • ${compareMetrics.left.seasonCount} sezon`,
-                      rightSub: `${formatEstHours(compareMetrics.right.totalEpisodes, rightAnime.duration)} • ${compareMetrics.right.seasonCount} sezon`,
+                      leftSub: `${compareMetrics.left.seasonCount} sezon • ${formatEstHours(compareMetrics.left.totalEpisodes, leftAnime.duration)}`,
+                      rightSub: `${compareMetrics.right.seasonCount} sezon • ${formatEstHours(compareMetrics.right.totalEpisodes, rightAnime.duration)}`,
                       leftNum: leftEps,
                       rightNum: rightEps,
                     },
