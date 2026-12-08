@@ -30,14 +30,22 @@ import {
   translateGenre,
   translateStatus,
 } from '../data/turkishTaxonomy'
-import { WATCH_ORDER_GUIDES } from '../data/watchOrderGuides'
+import {
+  WATCH_ORDER_GUIDES,
+  buildDynamicWatchOrderGuide,
+  findCuratedWatchGuide,
+  type WatchOrderGuide,
+} from '../data/watchOrderGuides'
 import {
   computeSeriesOverallStats,
   extractInstantFranchiseFromItem,
   fetchFullSeriesBundle,
-  fetchMalStatsForAnime,
+  fetchModalHydratedBundle,
   fetchSeasonArchive,
   fetchStudioTopAnime,
+  fetchWatchOrderFranchise,
+  getCachedFullSeriesBundle,
+  getKnownAnimeById,
   searchAniListAnime,
   searchLocalIndexInstant,
 } from '../services/anilist'
@@ -153,10 +161,6 @@ function ComparePickerInput({
     }
 
     const timer = window.setTimeout(() => {
-      const instant = searchLocalIndexInstant(trimmed, '').slice(0, 6)
-      setResults(instant)
-      setOpen(true)
-
       abortRef.current?.abort()
       const ctrl = new AbortController()
       abortRef.current = ctrl
@@ -171,7 +175,7 @@ function ComparePickerInput({
         .finally(() => {
           if (!ctrl.signal.aborted) setLoading(false)
         })
-    }, 120)
+    }, 80)
 
     return () => window.clearTimeout(timer)
   }, [text])
@@ -225,12 +229,14 @@ function ComparePickerInput({
           onChange={(e) => {
             const val = e.target.value
             setText(val)
-            if (!val.trim()) {
+            const trimmed = val.trim()
+            if (!trimmed) {
               abortRef.current?.abort()
               setResults([])
               setLoading(false)
               setOpen(false)
             } else {
+              setResults(searchLocalIndexInstant(trimmed, '').slice(0, 6))
               setOpen(true)
             }
           }}
@@ -317,6 +323,14 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
 }: ExploreToolsPanelProps) {
   const [subMode, setSubMode] = useState<ExploreSubMode>(initialSubMode)
   const [selectedGuideId, setSelectedGuideId] = useState<string>(WATCH_ORDER_GUIDES[0].id)
+  const [customWatchGuide, setCustomWatchGuide] = useState<WatchOrderGuide | null>(null)
+  const [watchOrderLoading, setWatchOrderLoading] = useState(false)
+  const [watchSearchText, setWatchSearchText] = useState('')
+  const [watchSearchResults, setWatchSearchResults] = useState<AnimeItem[]>([])
+  const [watchSearchOpen, setWatchSearchOpen] = useState(false)
+  const [watchSearchLoading, setWatchSearchLoading] = useState(false)
+  const watchSearchWrapRef = useRef<HTMLDivElement>(null)
+  const watchSearchAbortRef = useRef<AbortController | null>(null)
   const [exportingComparePng, setExportingComparePng] = useState(false)
   const lastExternalStudioRef = useRef<string | null>(initialStudioName)
   const lastExternalSubModeRef = useRef<ExploreSubMode>(initialSubMode)
@@ -364,11 +378,35 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
   }, [initialSubMode, initialStudioName])
 
   const loadComparePair = useCallback(async (leftId: number, rightId: number) => {
-    setCompareLoading(true)
+    // Instant 0ms paint from cache / local index so switching presets never stalls
+    const cachedA = getCachedFullSeriesBundle(leftId)
+    const cachedB = getCachedFullSeriesBundle(rightId)
+    const knownA = cachedA?.anime ?? getKnownAnimeById(leftId)
+    const knownB = cachedB?.anime ?? getKnownAnimeById(rightId)
+
+    if (cachedA) {
+      setLeftAnime(cachedA.anime)
+      setLeftStats(cachedA.stats)
+    } else if (knownA) {
+      setLeftAnime(knownA)
+      setLeftStats(computeSeriesOverallStats(knownA, extractInstantFranchiseFromItem(knownA)))
+    }
+
+    if (cachedB) {
+      setRightAnime(cachedB.anime)
+      setRightStats(cachedB.stats)
+    } else if (knownB) {
+      setRightAnime(knownB)
+      setRightStats(computeSeriesOverallStats(knownB, extractInstantFranchiseFromItem(knownB)))
+    }
+
+    if (cachedA && cachedB) return
+
+    setCompareLoading(!knownA || !knownB)
     try {
       const [a, b] = await Promise.all([
-        fetchFullSeriesBundle(leftId),
-        fetchFullSeriesBundle(rightId),
+        cachedA ? Promise.resolve(cachedA) : fetchFullSeriesBundle(leftId),
+        cachedB ? Promise.resolve(cachedB) : fetchFullSeriesBundle(rightId),
       ])
       if (a) {
         setLeftAnime(a.anime)
@@ -392,6 +430,18 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
 
   const handleSelectCompareSide = useCallback(
     async (side: 'left' | 'right', picked: AnimeItem) => {
+      const cached = getCachedFullSeriesBundle(picked.id)
+      if (cached) {
+        if (side === 'left') {
+          setLeftAnime(cached.anime)
+          setLeftStats(cached.stats)
+        } else {
+          setRightAnime(cached.anime)
+          setRightStats(cached.stats)
+        }
+        return
+      }
+
       const instantStats = computeSeriesOverallStats(
         picked,
         extractInstantFranchiseFromItem(picked),
@@ -403,22 +453,15 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
         setRightAnime(picked)
         setRightStats(instantStats)
       }
-      // Resolve full multi-season franchise + verified MAL stats in background
+      // Resolve full multi-season franchise + bounded MAL stats in parallel
       const bundle = await fetchFullSeriesBundle(picked.id)
       if (!bundle) return
-      let finalStats = bundle.stats
-      if (!finalStats.malStats?.members && finalStats.rootMalId) {
-        const retryMal = await fetchMalStatsForAnime(finalStats.rootMalId)
-        if (retryMal) {
-          finalStats = { ...finalStats, malStats: retryMal }
-        }
-      }
       if (side === 'left') {
         setLeftAnime((curr) => (curr?.id === picked.id ? bundle.anime : curr))
-        setLeftStats(finalStats)
+        setLeftStats(bundle.stats)
       } else {
         setRightAnime((curr) => (curr?.id === picked.id ? bundle.anime : curr))
-        setRightStats(finalStats)
+        setRightStats(bundle.stats)
       }
     },
     [],
@@ -431,11 +474,81 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
     setRightStats(leftStats)
   }
 
+  // Watch Order Search dropdown dismiss + fast live search
+  useEffect(() => {
+    if (!watchSearchOpen) return
+    const onDown = (e: PointerEvent) => {
+      if (watchSearchWrapRef.current && !watchSearchWrapRef.current.contains(e.target as Node)) {
+        setWatchSearchOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [watchSearchOpen])
+
+  useEffect(() => {
+    const trimmed = watchSearchText.trim()
+    if (!trimmed) {
+      watchSearchAbortRef.current?.abort()
+      return
+    }
+    const timer = window.setTimeout(() => {
+      watchSearchAbortRef.current?.abort()
+      const ctrl = new AbortController()
+      watchSearchAbortRef.current = ctrl
+      setWatchSearchLoading(true)
+      void searchAniListAnime(trimmed, '', ctrl.signal)
+        .then((res) => {
+          if (!ctrl.signal.aborted) setWatchSearchResults(res.items.slice(0, 7))
+        })
+        .catch(() => {
+          // Ignore aborts
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setWatchSearchLoading(false)
+        })
+    }, 80)
+    return () => window.clearTimeout(timer)
+  }, [watchSearchText])
+
+  const handleWatchOrderSearchPick = useCallback(async (picked: AnimeItem) => {
+    watchSearchAbortRef.current?.abort()
+    setWatchSearchOpen(false)
+    setWatchSearchText('')
+    setWatchSearchResults([])
+
+    // 1. If it matches one of our curated Turkish guides, jump to it in 0ms!
+    const curated = findCuratedWatchGuide(picked)
+    if (curated) {
+      setCustomWatchGuide(null)
+      setSelectedGuideId(curated.id)
+      setWatchOrderLoading(false)
+      return
+    }
+
+    // 2. Otherwise build instant chronological Watch Order in 0ms, then enrich full franchise
+    const instantGuide = buildDynamicWatchOrderGuide(
+      picked,
+      extractInstantFranchiseFromItem(picked),
+    )
+    setCustomWatchGuide(instantGuide)
+    setWatchOrderLoading(true)
+    try {
+      const resolved = await fetchWatchOrderFranchise(picked.id, picked)
+      if (resolved) {
+        setCustomWatchGuide(buildDynamicWatchOrderGuide(resolved.anime, resolved.franchise))
+      }
+    } finally {
+      setWatchOrderLoading(false)
+    }
+  }, [])
+
   const activeWatchGuide = useMemo(
     () =>
+      customWatchGuide ??
       WATCH_ORDER_GUIDES.find((g) => g.id === selectedGuideId) ??
       WATCH_ORDER_GUIDES[0],
-    [selectedGuideId],
+    [customWatchGuide, selectedGuideId],
   )
 
   const jumpToStudio = useCallback((studioName: string) => {
@@ -681,6 +794,10 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
                   <button
                     key={preset.label}
                     type="button"
+                    onMouseEnter={() => {
+                      void fetchFullSeriesBundle(preset.leftId)
+                      void fetchFullSeriesBundle(preset.rightId)
+                    }}
                     onClick={() => void loadComparePair(preset.leftId, preset.rightId)}
                     className="cursor-pointer rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-200 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white"
                   >
@@ -1023,101 +1140,268 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
       )}
 
       {/* ════════════════════════════════════════════════════════════════════════
-          SUB-MODE 2: İZLEME SIRASI REHBERİ (CLEAN SIDEBAR + NUMBERED TIMELINE)
+          SUB-MODE 2: İZLEME SIRASI REHBERİ (SEARCH ANY ANIME + MODERN VISUAL CARD GRID)
       ════════════════════════════════════════════════════════════════════════ */}
       {subMode === 'watchorder' && (
-        <div className="grid gap-5 lg:grid-cols-[260px_1fr] lg:items-start">
-          {/* Left Franchise Picker Sidebar */}
-          <aside className="rounded-2xl border border-white/10 bg-[#0d111f]/95 p-3 lg:sticky lg:top-24">
-            <p className="px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Seri Seç ({WATCH_ORDER_GUIDES.length})
-            </p>
-            <div className="flex gap-1.5 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0">
+        <div className="flex flex-col gap-5">
+          {/* Top Search + Popular Quick Pills Bar */}
+          <div className="rounded-2xl border border-white/12 bg-[#0d111f]/95 p-4 sm:p-5">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-emerald-300">
+                  Akıllı İzleme Sırası
+                </p>
+                <h3 className="mt-0.5 font-display text-lg font-extrabold text-white">
+                  Herhangi Bir Anime Ara veya Hazır Rehber Seç
+                </h3>
+              </div>
+
+              <div ref={watchSearchWrapRef} className="relative w-full md:max-w-md">
+                <div className="relative flex items-center">
+                  <MagnifyingGlass
+                    size={15}
+                    weight="bold"
+                    className="pointer-events-none absolute left-3.5 text-emerald-300/80"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={watchSearchText}
+                    onFocus={() => {
+                      if (watchSearchText.trim()) setWatchSearchOpen(true)
+                    }}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      setWatchSearchText(val)
+                      const trimmed = val.trim()
+                      if (!trimmed) {
+                        watchSearchAbortRef.current?.abort()
+                        setWatchSearchResults([])
+                        setWatchSearchLoading(false)
+                        setWatchSearchOpen(false)
+                      } else {
+                        setWatchSearchResults(searchLocalIndexInstant(trimmed, '').slice(0, 7))
+                        setWatchSearchOpen(true)
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (isImeComposing(e)) return
+                      if (e.key === 'Escape') setWatchSearchOpen(false)
+                      if (e.key === 'Enter' && watchSearchResults.length > 0) {
+                        e.preventDefault()
+                        void handleWatchOrderSearchPick(watchSearchResults[0])
+                      }
+                    }}
+                    placeholder="Anime ara (Naruto, Fate, JJK, Re:Zero, Haikyuu...)"
+                    aria-label="İzleme sırası için anime ara"
+                    className="h-10 w-full rounded-xl border border-emerald-400/30 bg-[#080b16] pl-10 pr-8 text-xs text-white placeholder:text-slate-500 fluid-transition focus:border-emerald-400 focus:outline-none"
+                  />
+                  {watchSearchText && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        watchSearchAbortRef.current?.abort()
+                        setWatchSearchText('')
+                        setWatchSearchResults([])
+                        setWatchSearchOpen(false)
+                      }}
+                      aria-label="Temizle"
+                      className="absolute right-2 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded text-slate-400 hover:text-white"
+                    >
+                      <X size={13} weight="bold" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                {watchSearchOpen && watchSearchText.trim().length > 0 && (
+                  <div className="panel-animate absolute left-0 right-0 top-[calc(100%+6px)] z-30 max-h-72 overflow-y-auto rounded-2xl border border-white/15 bg-[#0c1122]/98 p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.88)]">
+                    {watchSearchLoading && watchSearchResults.length === 0 ? (
+                      <p className="px-3 py-3 text-center text-xs text-slate-400">Aranıyor...</p>
+                    ) : watchSearchResults.length === 0 ? (
+                      <p className="px-3 py-3 text-center text-xs text-slate-400">
+                        Sonuç bulunamadı.
+                      </p>
+                    ) : (
+                      <ul className="flex flex-col gap-0.5">
+                        {watchSearchResults.map((item) => {
+                          const title = getDisplayTitle(item)
+                          return (
+                            <li key={item.id}>
+                              <button
+                                type="button"
+                                onClick={() => void handleWatchOrderSearchPick(item)}
+                                className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 text-left fluid-transition hover:bg-white/[0.08]"
+                              >
+                                <img
+                                  src={item.coverImage || getPosterPlaceholderSvg(title)}
+                                  alt=""
+                                  width={30}
+                                  height={42}
+                                  className="h-10 w-7.5 shrink-0 rounded-md object-cover"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-bold text-white">{title}</p>
+                                  <p className="text-[10.5px] text-slate-400">
+                                    {translateFormat(item.format)}
+                                    {item.seasonYear ? ` • ${item.seasonYear}` : ''}
+                                    {item.averageScore ? ` • %${item.averageScore}` : ''}
+                                  </p>
+                                </div>
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Clean Quick Franchise Pills */}
+            <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-white/8 pt-3.5">
+              <span className="mr-1 text-[11px] font-medium text-slate-400">
+                Popüler rehberler:
+              </span>
               {WATCH_ORDER_GUIDES.map((guide) => {
-                const active = guide.id === activeWatchGuide.id
+                const isSelected = !customWatchGuide && guide.id === activeWatchGuide.id
                 return (
                   <button
                     key={guide.id}
                     type="button"
-                    aria-pressed={active}
-                    onClick={() => setSelectedGuideId(guide.id)}
-                    className={`shrink-0 cursor-pointer rounded-xl border px-3 py-2.5 text-left fluid-transition lg:w-full ${
-                      active
-                        ? 'border-emerald-400/55 bg-emerald-500/14 text-white'
-                        : 'border-transparent bg-white/[0.02] text-slate-300 hover:border-white/10 hover:bg-white/[0.05] hover:text-white'
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      setCustomWatchGuide(null)
+                      setSelectedGuideId(guide.id)
+                      setWatchOrderLoading(false)
+                    }}
+                    className={`cursor-pointer rounded-lg border px-2.5 py-1 text-[11px] font-semibold fluid-transition ${
+                      isSelected
+                        ? 'border-emerald-400/65 bg-emerald-500/20 text-white'
+                        : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:bg-white/[0.07] hover:text-white'
                     }`}
                   >
-                    <p className="text-xs font-bold leading-snug">{guide.franchise}</p>
-                    <p className="mt-0.5 text-[11px] text-slate-400">{guide.subtitle}</p>
+                    {guide.franchise}
                   </button>
                 )
               })}
             </div>
-          </aside>
+          </div>
 
-          {/* Right Clean Timeline */}
-          <div className="rounded-2xl border border-white/10 bg-[#0d111f]/95 p-5 sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-white/10 pb-4">
+          {/* Active Route Hero Strip */}
+          <div className="panel-animate rounded-2xl border border-white/10 bg-gradient-to-br from-emerald-500/[0.08] via-[#0d1221] to-[#0b0e1a] p-5 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
-                  {activeWatchGuide.subtitle}
-                </p>
-                <h3 className="mt-1 font-display text-xl font-extrabold text-white sm:text-2xl">
-                  {activeWatchGuide.franchise} İzleme Sırası
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                      activeWatchGuide.isCurated
+                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                        : 'border-sky-400/40 bg-sky-500/15 text-sky-200'
+                    }`}
+                  >
+                    {activeWatchGuide.isCurated
+                      ? 'Özel Küratör Rotası'
+                      : 'Otomatik Kronolojik Sıra'}
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-400">
+                    {activeWatchGuide.subtitle}
+                  </span>
+                </div>
+                <h3 className="mt-2 font-display text-xl font-extrabold text-white sm:text-2xl">
+                  {activeWatchGuide.franchise}
                 </h3>
-                <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+                <p className="mt-1 max-w-3xl text-xs leading-relaxed text-slate-300 sm:text-sm">
                   {activeWatchGuide.summary}
                 </p>
               </div>
-              <span className="shrink-0 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1 text-[11px] font-semibold text-slate-300">
-                {activeWatchGuide.totalStepsLabel}
-              </span>
+
+              <div className="flex shrink-0 items-center gap-2">
+                {watchOrderLoading && (
+                  <span className="rounded-full border border-sky-400/35 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-200">
+                    Sezonlar genişletiliyor...
+                  </span>
+                )}
+                <span className="rounded-full border border-white/12 bg-white/[0.05] px-3 py-1 text-xs font-bold text-white">
+                  {activeWatchGuide.totalStepsLabel}
+                </span>
+              </div>
             </div>
 
-            <ol className="mt-5 flex flex-col gap-2.5">
-              {activeWatchGuide.steps.map((step) => (
-                <li key={`${activeWatchGuide.id}-${step.order}`}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectAnimeById(step.anilistId)}
-                    className="group flex w-full cursor-pointer items-start gap-3.5 rounded-xl border border-white/8 bg-white/[0.025] p-3.5 text-left fluid-transition hover:border-emerald-400/45 hover:bg-white/[0.055]"
-                  >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/12 bg-[#090c18] font-display text-xs font-extrabold text-emerald-300">
-                      {String(step.order).padStart(2, '0')}
-                    </span>
+            {/* Fresh Modern Multi-Column Step Cards Grid */}
+            <ol className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {activeWatchGuide.steps.map((step) => {
+                const knownCover =
+                  step.coverImage || getKnownAnimeById(step.anilistId)?.coverImage || null
+                return (
+                  <li key={`${activeWatchGuide.id}-${step.order}-${step.anilistId}`}>
+                    <button
+                      type="button"
+                      onMouseEnter={() => void fetchModalHydratedBundle(step.anilistId)}
+                      onClick={() => onSelectAnimeById(step.anilistId)}
+                      className="group relative flex h-full w-full cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b0f1c]/90 p-3.5 text-left fluid-transition hover:-translate-y-0.5 hover:border-emerald-400/50 hover:bg-[#101629]"
+                    >
+                      <div className="flex items-start gap-3">
+                        {knownCover ? (
+                          <div className="relative h-20 w-14 shrink-0 overflow-hidden rounded-xl border border-white/12 bg-slate-900">
+                            <img
+                              src={knownCover}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                            <span className="absolute left-1 top-1 rounded-md bg-black/80 px-1.5 py-0.5 font-display text-[10px] font-extrabold text-emerald-300">
+                              {String(step.order).padStart(2, '0')}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/12 font-display text-sm font-extrabold text-emerald-300">
+                            {String(step.order).padStart(2, '0')}
+                          </span>
+                        )}
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="font-display text-sm font-bold text-white group-hover:text-emerald-200 fluid-transition sm:text-[15px]">
-                          {step.title}
-                        </h4>
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
-                            step.essential
-                              ? 'bg-emerald-500/15 text-emerald-200'
-                              : 'bg-white/[0.07] text-slate-400'
-                          }`}
-                        >
-                          {step.essential ? 'Zorunlu' : 'Opsiyonel'}
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span
+                              className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                                step.essential
+                                  ? 'bg-emerald-500/15 text-emerald-200'
+                                  : 'bg-white/[0.07] text-slate-400'
+                              }`}
+                            >
+                              {step.essential ? 'Zorunlu' : 'Opsiyonel'}
+                            </span>
+                            {step.year && (
+                              <span className="text-[10.5px] font-medium text-slate-400">
+                                {step.year}
+                              </span>
+                            )}
+                          </div>
+
+                          <h4 className="mt-1.5 font-display line-clamp-2 text-sm font-bold leading-snug text-white group-hover:text-emerald-200 fluid-transition">
+                            {step.title}
+                          </h4>
+
+                          <p className="mt-0.5 text-[11px] font-medium text-slate-400">
+                            {step.format}
+                          </p>
+                        </div>
                       </div>
 
-                      <p className="mt-0.5 text-[11px] font-medium text-slate-400">
-                        {step.format} • {step.year}
-                      </p>
-
-                      <p className="mt-1.5 text-xs leading-relaxed text-slate-300">
-                        {step.note}
-                      </p>
-                    </div>
-
-                    <span className="mt-1 inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-400 group-hover:text-white fluid-transition">
-                      <span className="hidden sm:inline">Detay</span>
-                      <ArrowUpRight size={13} weight="bold" aria-hidden="true" />
-                    </span>
-                  </button>
-                </li>
-              ))}
+                      <div className="flex items-end justify-between gap-2 border-t border-white/8 pt-2.5">
+                        <p className="line-clamp-2 flex-1 text-[11.5px] leading-relaxed text-slate-300">
+                          {step.note}
+                        </p>
+                        <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-emerald-300/80 group-hover:text-emerald-200">
+                          <span>Aç</span>
+                          <ArrowUpRight size={12} weight="bold" aria-hidden="true" />
+                        </span>
+                      </div>
+                    </button>
+                  </li>
+                )
+              })}
             </ol>
           </div>
         </div>

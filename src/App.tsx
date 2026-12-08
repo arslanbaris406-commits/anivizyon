@@ -19,6 +19,7 @@ import {
   fetchModalHydratedBundle,
   fetchSeasonalAiring,
   fetchThemeTopList,
+  getKnownAnimeById,
 } from './services/anilist'
 import {
   fetchAuthMe,
@@ -54,15 +55,15 @@ const loadAnimeDetailModal = () => import('./components/AnimeDetailModal')
 const AnimeDetailModal = lazy(loadAnimeDetailModal)
 const loadDiscoveryHub = () => import('./components/DiscoveryHub')
 const DiscoveryHub = lazy(loadDiscoveryHub)
-const ThemeTop10Section = lazy(() =>
-  import('./components/ThemeTop10Section').then((m) => ({ default: m.ThemeTop10Section })),
-)
-const CommunityHub = lazy(() =>
-  import('./components/CommunityHub').then((m) => ({ default: m.CommunityHub })),
-)
-const SearchExplorer = lazy(() =>
-  import('./components/SearchExplorer').then((m) => ({ default: m.SearchExplorer })),
-)
+const loadThemeTop10Section = () =>
+  import('./components/ThemeTop10Section').then((m) => ({ default: m.ThemeTop10Section }))
+const ThemeTop10Section = lazy(loadThemeTop10Section)
+const loadCommunityHub = () =>
+  import('./components/CommunityHub').then((m) => ({ default: m.CommunityHub }))
+const CommunityHub = lazy(loadCommunityHub)
+const loadSearchExplorer = () =>
+  import('./components/SearchExplorer').then((m) => ({ default: m.SearchExplorer }))
+const SearchExplorer = lazy(loadSearchExplorer)
 const EMPTY_ANIME_LIST: AnimeItem[] = []
 const EMPTY_COMMENTS: CommunityComment[] = []
 
@@ -319,22 +320,28 @@ export function App() {
   const cloudHydratedRef = useRef(false)
   const skipNextCloudPushRef = useRef(false)
 
-  // Warm-preload AnimeDetailModal chunk right after initial paint so first click opens in 1 frame
+  // Warm-preload interactive chunks right after initial paint so every click opens in 0ms
   useEffect(() => {
     let cancelled = false
     const warm = () => {
       void loadAnimeDetailModal().then(() => {
         if (!cancelled) setModalWarmed(true)
       })
+      if (!isSlowNetwork()) {
+        void loadDiscoveryHub()
+        void loadThemeTop10Section()
+        void loadCommunityHub()
+        void loadSearchExplorer()
+      }
     }
     if (typeof window.requestIdleCallback === 'function') {
-      const id = window.requestIdleCallback(warm, { timeout: 600 })
+      const id = window.requestIdleCallback(warm, { timeout: 500 })
       return () => {
         cancelled = true
         window.cancelIdleCallback(id)
       }
     }
-    const timer = globalThis.setTimeout(warm, 260)
+    const timer = globalThis.setTimeout(warm, 220)
     return () => {
       cancelled = true
       globalThis.clearTimeout(timer)
@@ -1070,6 +1077,12 @@ export function App() {
   )
 
   const handleSelectAnimeById = useCallback(async (id: number) => {
+    const known = getKnownAnimeById(id)
+    if (known) {
+      setSelectedAnime(known)
+      void fetchModalHydratedBundle(id, known)
+      return
+    }
     const bundle = await fetchModalHydratedBundle(id)
     if (bundle) {
       setSelectedAnime(bundle.anime)
@@ -1096,6 +1109,8 @@ export function App() {
         onSelectSiteTheme={handleSelectSiteTheme}
         onNavigateHomeSection={handleNavigateHomeSection}
         onOpenHubTab={handleOpenHubTab}
+        onOpenDetail={setSelectedAnime}
+        onPrefetchDetail={handlePrefetchAnime}
         safeMode={safeMode}
         onToggleSafeMode={handleToggleSafeMode}
         snowEnabled={snowEnabled}

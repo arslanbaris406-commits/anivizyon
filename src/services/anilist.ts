@@ -167,14 +167,20 @@ const CARD_MEDIA_FRAGMENT = `
   popularity
   favourites
   episodes
+  duration
   format
   status
+  season
   seasonYear
   genres
   studios(isMain: true) {
     nodes {
       name
     }
+  }
+  trailer {
+    id
+    site
   }
   nextAiringEpisode {
     airingAt
@@ -316,6 +322,10 @@ const SEARCH_ALIASES: Record<string, string> = {
 export function resolveExactAlias(rawInput: string): string | null {
   const normalized = rawInput.trim().toLowerCase()
   return SEARCH_ALIASES[normalized] ?? null
+}
+
+export function getKnownAnimeById(id: number): AnimeItem | null {
+  return knownAnimeIndex.get(id) ?? null
 }
 
 function indexAnimeItems(items: AnimeItem[]): void {
@@ -2875,12 +2885,14 @@ export function computeSeriesOverallStats(
   }
 }
 
-async function resolveExtendedFranchise(detail: AnimeItem): Promise<FranchiseSplit> {
+async function resolveExtendedFranchise(
+  detail: AnimeItem,
+  maxHops = 1,
+): Promise<FranchiseSplit> {
   let franchise: FranchiseSplit =
     detail.franchise ?? extractInstantFranchiseFromItem(detail)
 
-  // Walk up to 2 extra tail hops in one fast pass (covering up to 6+ seasons)
-  for (let hop = 0; hop < 2; hop++) {
+  for (let hop = 0; hop < maxHops; hop++) {
     if (franchise.seasons.length < 2) break
     const extended = await extendFranchiseTail(franchise)
     if (extended.seasons.length <= franchise.seasons.length) break
@@ -2892,7 +2904,7 @@ async function resolveExtendedFranchise(detail: AnimeItem): Promise<FranchiseSpl
 
 function fetchMalStatsBounded(
   malId: number | null | undefined,
-  timeoutMs = 1600,
+  timeoutMs = 1000,
 ): Promise<MalAnimeStats | null> {
   if (!malId || !Number.isInteger(malId) || malId <= 0) {
     return Promise.resolve(null)
@@ -2908,31 +2920,9 @@ function fetchMalStatsBounded(
   ])
 }
 
-function preloadImageBounded(url: string | null | undefined, timeoutMs = 450): Promise<void> {
-  if (!url || !/^https?:\/\//.test(url) || typeof Image === 'undefined') {
-    return Promise.resolve()
-  }
-  return new Promise((resolve) => {
-    let settled = false
-    const done = () => {
-      if (settled) return
-      settled = true
-      globalThis.clearTimeout(timer)
-      resolve()
-    }
-    const timer = globalThis.setTimeout(done, timeoutMs)
-    const img = new Image()
-    img.decoding = 'async'
-    img.onload = done
-    img.onerror = done
-    img.src = url
-  })
-}
-
 export interface ModalHydratedBundle {
   anime: AnimeItem
   franchise: FranchiseSplit
-  malStats: MalAnimeStats | null
   turkishSynopsis: string
 }
 
@@ -2944,9 +2934,10 @@ export function getCachedModalHydratedBundle(animeId: number): ModalHydratedBund
 }
 
 /**
- * Fetches and caches EVERY piece needed by AnimeDetailModal (rich AniList detail,
- * extended multi-season franchise, verified MAL stats, Turkish plot synopsis, and banner preload)
- * in parallel so all header badges, tabs, buttons, and body render at the exact same moment.
+ * Ultra-fast detail loader for AnimeDetailModal:
+ * - Never blocks on slow external MAL API or multi-hop tail chains
+ * - Resolves 1 fast AniList detail call + Turkish synopsis in parallel
+ * - Deduplicates concurrent hover-prefetch and click calls
  */
 export async function fetchModalHydratedBundle(
   animeId: number,
@@ -2963,33 +2954,17 @@ export async function fetchModalHydratedBundle(
       const detail = (await fetchAnimeDetailById(animeId)) ?? seedAnime ?? null
       if (!detail) return null
 
-      const baseFranchise: FranchiseSplit =
+      const franchise: FranchiseSplit =
         detail.franchise ?? extractInstantFranchiseFromItem(detail)
-      const initialRootMalId =
-        baseFranchise.seasons[0]?.idMal ?? detail.idMal ?? null
-
-      const [franchise, malStats, turkishSynopsis] = await Promise.all([
-        resolveExtendedFranchise(detail),
-        fetchMalStatsBounded(initialRootMalId, 1600),
-        getTurkishSynopsis(detail),
-        preloadImageBounded(detail.bannerImage, 450),
-      ])
+      const turkishSynopsis = await getTurkishSynopsis(detail)
 
       const enrichedAnime: AnimeItem = { ...detail, franchise }
       const bundle: ModalHydratedBundle = {
         anime: enrichedAnime,
         franchise,
-        malStats,
         turkishSynopsis,
       }
       modalHydratedCache.set(animeId, bundle)
-
-      // Share with Compare studio cache too
-      const seriesStats = computeSeriesOverallStats(enrichedAnime, franchise, malStats)
-      if (malStats?.members || !seriesStats.rootMalId) {
-        fullSeriesBundleCache.set(animeId, { anime: enrichedAnime, stats: seriesStats })
-      }
-
       return bundle
     } catch {
       return null
@@ -3006,10 +2981,20 @@ const fullSeriesBundleCache = new Map<
   number,
   { anime: AnimeItem; stats: SeriesOverallStats }
 >()
+const fullSeriesBundleInFlight = new Map<
+  number,
+  Promise<{ anime: AnimeItem; stats: SeriesOverallStats } | null>
+>()
+
+export function getCachedFullSeriesBundle(
+  animeId: number,
+): { anime: AnimeItem; stats: SeriesOverallStats } | null {
+  return fullSeriesBundleCache.get(animeId) ?? null
+}
 
 /**
- * Resolves the FULL franchise chain (extending beyond AniList's 3-level nested relation cap)
- * and fetches verified MyAnimeList member/favorite stats for accurate comparisons.
+ * Resolves the FULL franchise chain (1 fast hop beyond AniList's 3-level cap)
+ * and fetches verified MyAnimeList stats in parallel with bounded timeout for snappy comparisons.
  */
 export async function fetchFullSeriesBundle(
   animeId: number,
@@ -3017,29 +3002,45 @@ export async function fetchFullSeriesBundle(
   const cached = fullSeriesBundleCache.get(animeId)
   if (cached) return cached
 
-  const detail = await fetchAnimeDetailById(animeId)
+  const pending = fullSeriesBundleInFlight.get(animeId)
+  if (pending) return pending
+
+  const promise = (async () => {
+    try {
+      const detail = await fetchAnimeDetailById(animeId)
+      if (!detail) return null
+
+      const baseFranchise = detail.franchise ?? extractInstantFranchiseFromItem(detail)
+      const initialMalId = pickFlagshipMalId(detail, baseFranchise.seasons)
+
+      const [franchise, malStats] = await Promise.all([
+        resolveExtendedFranchise(detail, 1),
+        fetchMalStatsBounded(initialMalId, 1100),
+      ])
+
+      const enrichedAnime: AnimeItem = { ...detail, franchise }
+      const stats = computeSeriesOverallStats(enrichedAnime, franchise, malStats)
+      const bundle = { anime: enrichedAnime, stats }
+      fullSeriesBundleCache.set(animeId, bundle)
+      return bundle
+    } finally {
+      fullSeriesBundleInFlight.delete(animeId)
+    }
+  })()
+
+  fullSeriesBundleInFlight.set(animeId, promise)
+  return promise
+}
+
+/**
+ * Builds an extended franchise bundle for ANY anime searched in the Watch Order tool.
+ */
+export async function fetchWatchOrderFranchise(
+  animeId: number,
+  seedAnime?: AnimeItem | null,
+): Promise<{ anime: AnimeItem; franchise: FranchiseSplit } | null> {
+  const detail = (await fetchAnimeDetailById(animeId)) ?? seedAnime ?? null
   if (!detail) return null
-
-  const baseFranchise = detail.franchise ?? extractInstantFranchiseFromItem(detail)
-  const initialMalId = pickFlagshipMalId(detail, baseFranchise.seasons)
-
-  const [franchise, initialMalStats] = await Promise.all([
-    resolveExtendedFranchise(detail),
-    fetchMalStatsForAnime(initialMalId),
-  ])
-
-  const rootMalId = pickFlagshipMalId(detail, franchise.seasons)
-  const malStats =
-    rootMalId && rootMalId !== initialMalId
-      ? (await fetchMalStatsForAnime(rootMalId)) ?? initialMalStats
-      : initialMalStats
-
-  const enrichedAnime: AnimeItem = { ...detail, franchise }
-  const stats = computeSeriesOverallStats(enrichedAnime, franchise, malStats)
-  const bundle = { anime: enrichedAnime, stats }
-  // Only permanently cache the bundle once verified MAL stats are present (or if anime has no MAL ID)
-  if (malStats?.members || !rootMalId) {
-    fullSeriesBundleCache.set(animeId, bundle)
-  }
-  return bundle
+  const franchise = await resolveExtendedFranchise(detail, 2)
+  return { anime: { ...detail, franchise }, franchise }
 }

@@ -9,18 +9,30 @@ import {
   FilmStrip,
   List,
   ListChecks,
+  MagnifyingGlass,
   MicrophoneStage,
   Palette,
   Scales,
   Snowflake,
   Sparkle,
+  Star,
   UsersThree,
   X,
 } from './icons'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { SITE_THEMES, type SiteThemeId } from '../data/themes'
+import {
+  getDisplayTitle,
+  getPosterPlaceholderSvg,
+  translateFormat,
+} from '../data/turkishTaxonomy'
+import {
+  searchAniListAnime,
+  searchLocalIndexInstant,
+} from '../services/anilist'
 import type { AuthUser } from '../services/authApi'
-import type { AppView, HubTabId } from '../types/anime'
+import type { AnimeItem, AppView, HubTabId } from '../types/anime'
+import { isImeComposing } from '../utils/webPlatform'
 import { BrandLogo } from './BrandLogo'
 
 function GoogleMark() {
@@ -53,6 +65,8 @@ interface NavbarProps {
   onSelectSiteTheme: (theme: SiteThemeId) => void
   onNavigateHomeSection: (sectionId: string) => void
   onOpenHubTab: (tab: HubTabId) => void
+  onOpenDetail: (anime: AnimeItem) => void
+  onPrefetchDetail?: (anime: AnimeItem) => void
   safeMode: boolean
   onToggleSafeMode: () => void
   snowEnabled: boolean
@@ -115,6 +129,8 @@ export const Navbar = memo(function Navbar({
   onSelectSiteTheme,
   onNavigateHomeSection,
   onOpenHubTab,
+  onOpenDetail,
+  onPrefetchDetail,
   safeMode,
   onToggleSafeMode,
   snowEnabled,
@@ -284,12 +300,105 @@ export const Navbar = memo(function Navbar({
     onOpenHubTab(tab)
   }
 
+  // ── Topbar Instant Search Box (0ms local index + 90ms live AniList) ────────
+  const [navSearchText, setNavSearchText] = useState('')
+  const [navSearchResults, setNavSearchResults] = useState<AnimeItem[]>([])
+  const [navSearchOpen, setNavSearchOpen] = useState(false)
+  const [navSearchLoading, setNavSearchLoading] = useState(false)
+  const navSearchWrapRef = useRef<HTMLDivElement>(null)
+  const navSearchInputRef = useRef<HTMLInputElement>(null)
+  const navSearchAbortRef = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (!navSearchOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (navSearchWrapRef.current && !navSearchWrapRef.current.contains(e.target as Node)) {
+        setNavSearchOpen(false)
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    return () => document.removeEventListener('pointerdown', onPointerDown)
+  }, [navSearchOpen])
+
+  // Press "/" anywhere outside an input to focus the topbar search box
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      e.preventDefault()
+      navSearchInputRef.current?.focus()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  useEffect(() => {
+    const trimmed = navSearchText.trim()
+    if (!trimmed) {
+      navSearchAbortRef.current?.abort()
+      return
+    }
+
+    const timer = window.setTimeout(() => {
+      navSearchAbortRef.current?.abort()
+      const ctrl = new AbortController()
+      navSearchAbortRef.current = ctrl
+      setNavSearchLoading(true)
+      void searchAniListAnime(trimmed, '', ctrl.signal)
+        .then((res) => {
+          if (!ctrl.signal.aborted) {
+            setNavSearchResults(res.items.slice(0, 7))
+          }
+        })
+        .catch(() => {
+          // Ignore aborts
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setNavSearchLoading(false)
+        })
+    }, 90)
+
+    return () => window.clearTimeout(timer)
+  }, [navSearchText])
+
+  const handleNavSearchChange = (value: string) => {
+    setNavSearchText(value)
+    const trimmed = value.trim()
+    if (!trimmed) {
+      navSearchAbortRef.current?.abort()
+      setNavSearchResults([])
+      setNavSearchLoading(false)
+      setNavSearchOpen(false)
+      return
+    }
+    const instant = searchLocalIndexInstant(trimmed, '').slice(0, 7)
+    setNavSearchResults(instant)
+    setNavSearchOpen(true)
+  }
+
+  const handleNavPickAnime = (anime: AnimeItem) => {
+    navSearchAbortRef.current?.abort()
+    setNavSearchOpen(false)
+    setNavSearchText('')
+    setNavSearchResults([])
+    onOpenDetail(anime)
+  }
+
   return (
     <>
       <header className="site-header">
-        <div className="header-inner mx-auto grid max-w-7xl grid-cols-[1fr_auto_1fr] items-center gap-1.5 px-3 py-2.5 sm:gap-2 sm:px-4">
-          {/* LEFT: Sleek Slide-Out Drawer Menu Button */}
-          <div className="flex items-center justify-self-start gap-2">
+        <div className="header-inner mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-4">
+          {/* LEFT: Drawer Menu + Brand Logo */}
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <button
               id="drawer-open-btn"
               type="button"
@@ -297,16 +406,138 @@ export const Navbar = memo(function Navbar({
               aria-expanded={drawerOpen}
               aria-controls="site-nav-drawer"
               onClick={() => void openDrawer()}
-              className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3 text-xs font-bold text-white fluid-transition hover:border-rose-400/60 hover:bg-rose-500/15"
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-2.5 text-xs font-bold text-white fluid-transition hover:border-rose-400/60 hover:bg-rose-500/15 sm:px-3"
             >
               <List size={17} weight="bold" className="text-rose-400" aria-hidden="true" />
-              <span className="tracking-wide">Menü</span>
+              <span className="hidden tracking-wide sm:inline">Menü</span>
             </button>
 
+            <a
+              href="#vitrin"
+              onClick={(e) => {
+                e.preventDefault()
+                setActiveSection('vitrin')
+                onNavigateHomeSection('vitrin')
+              }}
+              className="flex shrink-0 items-center hover:opacity-95"
+            >
+              <span className="hidden sm:inline-flex">
+                <BrandLogo size="md" />
+              </span>
+              <span className="inline-flex sm:hidden">
+                <BrandLogo size="sm" />
+              </span>
+            </a>
+          </div>
+
+          {/* CENTER: Sleek Instant Topbar Search Box */}
+          <div ref={navSearchWrapRef} className="relative mx-1 min-w-0 flex-1 max-w-md">
+            <div className="relative flex items-center">
+              <MagnifyingGlass
+                size={15}
+                weight="bold"
+                className="pointer-events-none absolute left-3 text-slate-400"
+                aria-hidden="true"
+              />
+              <input
+                ref={navSearchInputRef}
+                type="search"
+                value={navSearchText}
+                onFocus={() => {
+                  if (navSearchText.trim()) setNavSearchOpen(true)
+                }}
+                onChange={(e) => handleNavSearchChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (isImeComposing(e)) return
+                  if (e.key === 'Escape') {
+                    setNavSearchOpen(false)
+                    navSearchInputRef.current?.blur()
+                  }
+                  if (e.key === 'Enter' && navSearchResults.length > 0) {
+                    e.preventDefault()
+                    handleNavPickAnime(navSearchResults[0])
+                  }
+                }}
+                placeholder="Anime ara... (jjk, aot, frieren)"
+                aria-label="Hızlı anime ara"
+                className="h-9 w-full rounded-xl border border-white/14 bg-white/[0.05] pl-9 pr-8 text-xs text-white placeholder:text-slate-400 fluid-transition focus:border-rose-400/75 focus:bg-[#0d1120] focus:outline-none"
+              />
+              {navSearchText ? (
+                <button
+                  type="button"
+                  onClick={() => handleNavSearchChange('')}
+                  aria-label="Aramayı temizle"
+                  className="absolute right-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-white"
+                >
+                  <X size={13} weight="bold" aria-hidden="true" />
+                </button>
+              ) : (
+                <kbd
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-2.5 hidden rounded border border-white/12 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400 md:inline-block"
+                >
+                  /
+                </kbd>
+              )}
+            </div>
+
+            {navSearchOpen && navSearchText.trim().length > 0 && (
+              <div className="panel-animate absolute left-0 right-0 top-[calc(100%+8px)] z-50 max-h-80 overflow-y-auto rounded-2xl border border-white/15 bg-[#0c1020]/98 p-1.5 shadow-[0_24px_60px_rgba(0,0,0,0.92)]">
+                {navSearchLoading && navSearchResults.length === 0 ? (
+                  <p className="px-3 py-4 text-center text-xs text-slate-400">Aranıyor...</p>
+                ) : navSearchResults.length === 0 ? (
+                  <p className="px-3 py-4 text-center text-xs text-slate-400">
+                    “{navSearchText.trim()}” için sonuç bulunamadı.
+                  </p>
+                ) : (
+                  <ul className="flex flex-col gap-0.5">
+                    {navSearchResults.map((item) => {
+                      const title = getDisplayTitle(item)
+                      return (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            onMouseEnter={() => onPrefetchDetail?.(item)}
+                            onClick={() => handleNavPickAnime(item)}
+                            className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 text-left fluid-transition hover:bg-white/[0.08]"
+                          >
+                            <img
+                              src={item.coverImage || getPosterPlaceholderSvg(title)}
+                              alt=""
+                              width={32}
+                              height={44}
+                              loading="lazy"
+                              className="h-11 w-8 shrink-0 rounded-lg border border-white/10 object-cover"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-bold text-white">{title}</p>
+                              <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
+                                <span>{translateFormat(item.format)}</span>
+                                {item.seasonYear && <span>• {item.seasonYear}</span>}
+                                {item.averageScore && (
+                                  <span className="inline-flex items-center gap-0.5 font-semibold text-amber-300">
+                                    <Star size={10} weight="fill" aria-hidden="true" />
+                                    %{item.averageScore}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT: Quick Takvim + Theme Picker Popover + Quick MyList Pill + Account */}
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => onOpenHubTab('schedule')}
-              className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-slate-200 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white lg:inline-flex"
+              className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 text-xs font-semibold text-slate-200 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white xl:inline-flex"
             >
               <CalendarDots size={15} weight="light" className="text-rose-400" aria-hidden="true" />
               <span>Takvim</span>
@@ -315,30 +546,11 @@ export const Navbar = memo(function Navbar({
             <button
               type="button"
               onClick={() => onOpenHubTab('picker')}
-              className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-slate-200 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white md:inline-flex"
+              className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 text-xs font-semibold text-slate-200 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white 2xl:inline-flex"
             >
               <DiceFive size={15} weight="light" className="text-rose-400" aria-hidden="true" />
               <span>Ne İzlesem?</span>
             </button>
-          </div>
-
-          {/* CENTER: Iconic Centered AniVizyon Logo */}
-          <div className="flex items-center justify-self-center">
-            <a
-              href="#vitrin"
-              onClick={(e) => {
-                e.preventDefault()
-                setActiveSection('vitrin')
-                onNavigateHomeSection('vitrin')
-              }}
-              className="flex items-center hover:opacity-95"
-            >
-              <BrandLogo size="md" />
-            </a>
-          </div>
-
-          {/* RIGHT: Theme Picker Popover + Quick MyList Pill */}
-          <div className="flex items-center justify-self-end gap-1.5">
             <button
               type="button"
               popoverTarget="theme-picker-popover"
