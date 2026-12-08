@@ -340,7 +340,7 @@ export function AnimeDetailModal({
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       {displayAnime && (
-        <div className="flex max-h-[89dvh] flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#0b0e18] shadow-[0_24px_64px_rgba(0,0,0,0.88)] md:h-[590px]">
+        <div className="flex max-h-[89dvh] flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#0b0e18] shadow-[0_24px_64px_rgba(0,0,0,0.88)] md:h-[536px]">
           {/* Generous Cinematic Ambient Top Banner Transition */}
           <div className="relative h-24 w-full shrink-0 overflow-hidden bg-[#101423] sm:h-32">
             {coverUrl && (
@@ -600,15 +600,15 @@ export function AnimeDetailModal({
                   <div
                     role="tabpanel"
                     aria-labelledby="modal-tab-overview"
-                    className="flex flex-1 flex-col justify-between gap-3"
+                    className="flex flex-col gap-3.5"
                   >
-                    {/* Concise Editorial Turkish Synopsis with Calm Crossfade */}
-                    <div className="min-h-[108px]">
-                      <h2 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    {/* Concise Editorial Turkish Synopsis with Snug Fixed Slot (Zero Gap, Zero Jump) */}
+                    <div className="h-[106px] overflow-hidden">
+                      <h2 className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                         Hikaye Özeti
                       </h2>
                       <p
-                        className={`line-clamp-5 text-[13px] leading-relaxed text-slate-200 transition-opacity duration-200 ${
+                        className={`line-clamp-4 text-[13.5px] leading-relaxed text-slate-200 transition-opacity duration-200 ${
                           isSynopsisPending ? 'opacity-55' : 'opacity-100'
                         }`}
                       >
@@ -616,7 +616,7 @@ export function AnimeDetailModal({
                       </p>
                     </div>
 
-                    <div className="mt-auto flex flex-col gap-2.5">
+                    <div className="flex flex-col gap-2.5">
                       {/* Verified Canonical Main Seasons Strip (Pinned cleanly at bottom of Overview) */}
                       {activeSeasons.length > 1 && (
                         <div className="border-t border-white/8 pt-3">
