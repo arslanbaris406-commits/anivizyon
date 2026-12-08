@@ -828,7 +828,9 @@ async function queryAniList<T>(
 }
 
 const SEQUEL_TITLE_RE =
-  /\b(season\s*[2-9]|part\s*[2-9]|part\s*[iv]+|cour\s*[2-9]|2nd\s+season|3rd\s+season|4th\s+season|final\s+season|the\s+final|the\s+movie|movie\s*\d+|recap|chronicle|recollection|no\s+regrets|hidden\s+inventory\s*\/\s*premature\s+death|new|born|hero)\b/i
+  /\b(season\s*[2-9]|part\s*[2-9]|part\s*[iv]+|cour\s*[2-9]|2nd\s+season|3rd\s+season|4th\s+season|final\s+season|the\s+final|the\s+movie|movie\s*\d+|recap|chronicle|recollection|no\s+regrets|hidden\s+inventory\s*\/\s*premature\s+death)\b/i
+
+const PROMO_TITLE_RE = /\b(pv|cm|promo|teaser|commercial|sanpo)\b/i
 
 const TRAILING_SEQUEL_SUFFIX_RE = /(?:\s+(?:[2-9]|II|III|IV|V|2nd|3rd|4th))$/i
 
@@ -836,19 +838,26 @@ function isSequelOrDerivative(
   item: AnimeItem,
   candidateIds?: Set<number>,
 ): boolean {
+  if (item.format === 'MUSIC') return true
+  const en = (item.title.english ?? '').trim()
+  const ro = item.title.romaji.trim()
+  const titleStr = `${en} ${ro}`
+  if (PROMO_TITLE_RE.test(titleStr) && (item.episodes ?? 0) <= 2) return true
+
   const isMainFormat =
     item.format === 'TV' || item.format === 'TV_SHORT' || item.format === 'ONA'
   const isNonMainFormat =
     item.format === 'MOVIE' || item.format === 'OVA' || item.format === 'SPECIAL'
 
-  // Any TV/ONA entry that has a TV/ONA/MOVIE prequel is a sequel season (AoT S1 only has OVA prequel -> preserved)
+  // Only a TV/TV_SHORT/ONA prequel makes a TV series a later season.
+  // A prequel MOVIE (like JJK 0 or Kizumonogatari) NEVER disqualifies Season 1 TV!
   const hasCanonicalPrequel = item.relations.some(
     (rel) =>
       rel.relationType === 'PREQUEL' &&
       (rel.format === 'TV' ||
         rel.format === 'TV_SHORT' ||
         rel.format === 'ONA' ||
-        rel.format === 'MOVIE'),
+        (!isMainFormat && rel.format === 'MOVIE')),
   )
   if (hasCanonicalPrequel) return true
 
@@ -877,9 +886,6 @@ function isSequelOrDerivative(
     return true
   }
 
-  const en = (item.title.english ?? '').trim()
-  const ro = item.title.romaji.trim()
-  const titleStr = `${en} ${ro}`
   if (SEQUEL_TITLE_RE.test(titleStr)) return true
 
   // Catch trailing sequel numbers / Roman numerals (e.g. "Sound! Euphonium 3", "Mob Psycho 100 II", "Overlord IV")
@@ -1331,7 +1337,7 @@ export async function searchAniListAnime(
         genre: genre || undefined,
         sort: sortOrder,
       },
-      `search_v7_${(searchParam ?? '').toLowerCase()}_${genre || 'all'}`,
+      `search_v8_${(searchParam ?? '').toLowerCase()}_${genre || 'all'}`,
       { signal },
     )
     const fetched = data.Page.media.map((r) => mapRawMedia(r, false))
@@ -3030,6 +3036,62 @@ export async function fetchFullSeriesBundle(
 
   fullSeriesBundleInFlight.set(animeId, promise)
   return promise
+}
+
+const coverByIdCache = new Map<number, string>()
+
+/**
+ * Fetches crisp cover images for a batch of AniList IDs in a single tiny GraphQL query
+ * so every curated Watch Order card always displays its real anime poster.
+ */
+export async function fetchAnimeCoversByIds(
+  ids: number[],
+): Promise<Record<number, string>> {
+  const result: Record<number, string> = {}
+  const missing: number[] = []
+
+  for (const id of ids) {
+    const cached = coverByIdCache.get(id) ?? knownAnimeIndex.get(id)?.coverImage
+    if (cached && isRealCoverUrl(cached)) {
+      result[id] = cached
+    } else if (Number.isInteger(id) && id > 0) {
+      missing.push(id)
+    }
+  }
+
+  if (missing.length === 0) return result
+
+  const query = `
+    query ($ids: [Int]) {
+      Page(page: 1, perPage: 25) {
+        media(id_in: $ids, type: ANIME) {
+          id
+          coverImage {
+            large
+          }
+        }
+      }
+    }
+  `
+
+  try {
+    const sortedKey = [...missing].sort((a, b) => a - b).join(',')
+    const data = await queryAniList<{
+      Page: { media: Array<{ id: number; coverImage: { large?: string | null } }> }
+    }>(query, { ids: missing }, `covers_v1_${sortedKey}`)
+
+    for (const m of data.Page.media) {
+      const url = m.coverImage?.large || ''
+      if (isRealCoverUrl(url)) {
+        coverByIdCache.set(m.id, url)
+        result[m.id] = url
+      }
+    }
+  } catch {
+    // Graceful fallback to numbered badge
+  }
+
+  return result
 }
 
 /**

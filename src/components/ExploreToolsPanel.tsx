@@ -39,6 +39,8 @@ import {
 import {
   computeSeriesOverallStats,
   extractInstantFranchiseFromItem,
+  fetchAnimeCoversByIds,
+  fetchAnimeDetailById,
   fetchFullSeriesBundle,
   fetchModalHydratedBundle,
   fetchSeasonArchive,
@@ -324,6 +326,7 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
   const [subMode, setSubMode] = useState<ExploreSubMode>(initialSubMode)
   const [selectedGuideId, setSelectedGuideId] = useState<string>(WATCH_ORDER_GUIDES[0].id)
   const [customWatchGuide, setCustomWatchGuide] = useState<WatchOrderGuide | null>(null)
+  const [watchStepCovers, setWatchStepCovers] = useState<Record<number, string>>({})
   const [watchOrderLoading, setWatchOrderLoading] = useState(false)
   const [watchSearchText, setWatchSearchText] = useState('')
   const [watchSearchResults, setWatchSearchResults] = useState<AnimeItem[]>([])
@@ -378,7 +381,7 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
   }, [initialSubMode, initialStudioName])
 
   const loadComparePair = useCallback(async (leftId: number, rightId: number) => {
-    // Instant 0ms paint from cache / local index so switching presets never stalls
+    // Stage 1: Instant 0ms paint from cache / local index
     const cachedA = getCachedFullSeriesBundle(leftId)
     const cachedB = getCachedFullSeriesBundle(rightId)
     const knownA = cachedA?.anime ?? getKnownAnimeById(leftId)
@@ -402,23 +405,49 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
 
     if (cachedA && cachedB) return
 
+    // Stage 2: Fast AniList detail paint (~250ms) so cards never wait on slow external MAL API
     setCompareLoading(!knownA || !knownB)
     try {
-      const [a, b] = await Promise.all([
-        cachedA ? Promise.resolve(cachedA) : fetchFullSeriesBundle(leftId),
-        cachedB ? Promise.resolve(cachedB) : fetchFullSeriesBundle(rightId),
+      const [fastA, fastB] = await Promise.all([
+        cachedA ? Promise.resolve(cachedA.anime) : fetchAnimeDetailById(leftId),
+        cachedB ? Promise.resolve(cachedB.anime) : fetchAnimeDetailById(rightId),
       ])
-      if (a) {
-        setLeftAnime(a.anime)
-        setLeftStats(a.stats)
+      if (fastA && !cachedA) {
+        setLeftAnime(fastA)
+        setLeftStats(
+          computeSeriesOverallStats(
+            fastA,
+            fastA.franchise ?? extractInstantFranchiseFromItem(fastA),
+          ),
+        )
       }
-      if (b) {
-        setRightAnime(b.anime)
-        setRightStats(b.stats)
+      if (fastB && !cachedB) {
+        setRightAnime(fastB)
+        setRightStats(
+          computeSeriesOverallStats(
+            fastB,
+            fastB.franchise ?? extractInstantFranchiseFromItem(fastB),
+          ),
+        )
       }
     } finally {
       setCompareLoading(false)
     }
+
+    // Stage 3: Silently enrich extended seasons + verified MAL stats without blocking UI
+    void Promise.all([
+      cachedA ? Promise.resolve(cachedA) : fetchFullSeriesBundle(leftId),
+      cachedB ? Promise.resolve(cachedB) : fetchFullSeriesBundle(rightId),
+    ]).then(([fullA, fullB]) => {
+      if (fullA) {
+        setLeftAnime((curr) => (curr?.id === leftId ? fullA.anime : curr))
+        setLeftStats(fullA.stats)
+      }
+      if (fullB) {
+        setRightAnime((curr) => (curr?.id === rightId ? fullB.anime : curr))
+        setRightStats(fullB.stats)
+      }
+    })
   }, [])
 
   // Auto-load a popular comparison on first entry so Compare view is immediately alive
@@ -550,6 +579,23 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
       WATCH_ORDER_GUIDES[0],
     [customWatchGuide, selectedGuideId],
   )
+
+  // Batch-load crisp cover posters for every step in the active Watch Order guide (1 fast query)
+  useEffect(() => {
+    if (subMode !== 'watchorder') return
+    const ids = activeWatchGuide.steps
+      .filter((s) => !s.coverImage)
+      .map((s) => s.anilistId)
+    if (ids.length === 0) return
+    let active = true
+    void fetchAnimeCoversByIds(ids).then((covers) => {
+      if (!active || Object.keys(covers).length === 0) return
+      setWatchStepCovers((prev) => ({ ...prev, ...covers }))
+    })
+    return () => {
+      active = false
+    }
+  }, [subMode, activeWatchGuide])
 
   const jumpToStudio = useCallback((studioName: string) => {
     setSubMode('studio')
@@ -1332,7 +1378,10 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
             <ol className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
               {activeWatchGuide.steps.map((step) => {
                 const knownCover =
-                  step.coverImage || getKnownAnimeById(step.anilistId)?.coverImage || null
+                  step.coverImage ||
+                  watchStepCovers[step.anilistId] ||
+                  getKnownAnimeById(step.anilistId)?.coverImage ||
+                  null
                 return (
                   <li key={`${activeWatchGuide.id}-${step.order}-${step.anilistId}`}>
                     <button
