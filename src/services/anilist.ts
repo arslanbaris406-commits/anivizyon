@@ -3061,11 +3061,10 @@ async function resolveExtendedFranchise(
   let franchise: FranchiseSplit =
     detail.franchise ?? extractInstantFranchiseFromItem(detail)
 
-  // NESTED_RELATIONS_3 already traverses 3 full hops from `detail` (covering up to 4 entries in one shot).
-  // Only fire an extra hop when the chain actually hit the 3-hop depth boundary (seasons.length >= 4)
-  // so 1-3 season anime make ZERO wasted AniList requests!
+  // NESTED_RELATIONS_3 traverses up to 3 hops (hitting depth boundary at 3+ entries).
+  // Extend whenever seasons.length >= 3 so 4+ season franchises like AoT ALWAYS resolve completely!
   for (let hop = 0; hop < maxHops; hop++) {
-    if (franchise.seasons.length < 4) break
+    if (franchise.seasons.length < 3) break
     const needsHead = franchise.seasons[0]?.id !== detail.id
     const needsTail = franchise.seasons[franchise.seasons.length - 1]?.id !== detail.id
     const [headExt, tailExt] = await Promise.all([
