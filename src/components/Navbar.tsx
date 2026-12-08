@@ -396,8 +396,8 @@ export const Navbar = memo(function Navbar({
   return (
     <>
       <header className="site-header">
-        <div className="header-inner mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-4">
-          {/* LEFT: Drawer Menu + Brand Logo */}
+        <div className="header-inner mx-auto flex h-14 max-w-7xl items-center justify-between gap-2.5 px-3 sm:gap-4 sm:px-5">
+          {/* LEFT: Frameless Menu Trigger + Brand Logo + Airy Desktop Quick Links */}
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <button
               id="drawer-open-btn"
@@ -406,9 +406,9 @@ export const Navbar = memo(function Navbar({
               aria-expanded={drawerOpen}
               aria-controls="site-nav-drawer"
               onClick={() => void openDrawer()}
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-2.5 text-xs font-bold text-white fluid-transition hover:border-rose-400/60 hover:bg-rose-500/15 sm:px-3"
+              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold text-slate-200 fluid-transition hover:bg-white/[0.08] hover:text-white"
             >
-              <List size={17} weight="bold" className="text-rose-400" aria-hidden="true" />
+              <List size={18} weight="bold" className="text-rose-400" aria-hidden="true" />
               <span className="hidden tracking-wide sm:inline">Menü</span>
             </button>
 
@@ -419,7 +419,7 @@ export const Navbar = memo(function Navbar({
                 setActiveSection('vitrin')
                 onNavigateHomeSection('vitrin')
               }}
-              className="flex shrink-0 items-center hover:opacity-95"
+              className="flex shrink-0 items-center fluid-transition hover:opacity-90"
             >
               <span className="hidden sm:inline-flex">
                 <BrandLogo size="md" />
@@ -428,15 +428,47 @@ export const Navbar = memo(function Navbar({
                 <BrandLogo size="sm" />
               </span>
             </a>
+
+            <span
+              aria-hidden="true"
+              className="hidden h-4 w-px bg-white/12 xl:inline-block"
+            />
+
+            <nav aria-label="Hızlı erişim" className="hidden items-center gap-1 xl:flex">
+              <button
+                type="button"
+                onClick={() => onOpenHubTab('schedule')}
+                className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium fluid-transition ${
+                  activeView === 'hub' && activeHubTab === 'schedule'
+                    ? 'bg-white/10 text-white'
+                    : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+                }`}
+              >
+                <CalendarDots size={14} weight="light" className="text-rose-400" aria-hidden="true" />
+                <span>Takvim</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenHubTab('picker')}
+                className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium fluid-transition ${
+                  activeView === 'hub' && activeHubTab === 'picker'
+                    ? 'bg-white/10 text-white'
+                    : 'text-slate-300 hover:bg-white/[0.06] hover:text-white'
+                }`}
+              >
+                <DiceFive size={14} weight="light" className="text-rose-400" aria-hidden="true" />
+                <span>Ne İzlesem?</span>
+              </button>
+            </nav>
           </div>
 
-          {/* CENTER: Sleek Instant Topbar Search Box */}
-          <div ref={navSearchWrapRef} className="relative mx-1 min-w-0 flex-1 max-w-md">
+          {/* CENTER: Sleek Pill Spotlight Search Bar */}
+          <div ref={navSearchWrapRef} className="relative min-w-0 flex-1 max-w-md">
             <div className="relative flex items-center">
               <MagnifyingGlass
                 size={15}
                 weight="bold"
-                className="pointer-events-none absolute left-3 text-slate-400"
+                className="pointer-events-none absolute left-3.5 text-slate-400"
                 aria-hidden="true"
               />
               <input
@@ -460,21 +492,21 @@ export const Navbar = memo(function Navbar({
                 }}
                 placeholder="Anime ara... (jjk, aot, frieren)"
                 aria-label="Hızlı anime ara"
-                className="h-9 w-full rounded-xl border border-white/14 bg-white/[0.05] pl-9 pr-8 text-xs text-white placeholder:text-slate-400 fluid-transition focus:border-rose-400/75 focus:bg-[#0d1120] focus:outline-none"
+                className="h-9.5 w-full rounded-full border border-white/[0.09] bg-white/[0.045] pl-10 pr-9 text-xs text-white placeholder:text-slate-400 fluid-transition hover:border-white/18 hover:bg-white/[0.065] focus:border-rose-400/65 focus:bg-[#0d1122] focus:shadow-[0_0_0_3px_rgba(244,63,94,0.12)] focus:outline-none"
               />
               {navSearchText ? (
                 <button
                   type="button"
                   onClick={() => handleNavSearchChange('')}
                   aria-label="Aramayı temizle"
-                  className="absolute right-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-white/10 hover:text-white"
+                  className="absolute right-2 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:bg-white/10 hover:text-white"
                 >
                   <X size={13} weight="bold" aria-hidden="true" />
                 </button>
               ) : (
                 <kbd
                   aria-hidden="true"
-                  className="pointer-events-none absolute right-2.5 hidden rounded border border-white/12 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400 md:inline-block"
+                  className="pointer-events-none absolute right-3 hidden rounded-full border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-400 md:inline-block"
                 >
                   /
                 </kbd>
@@ -532,35 +564,17 @@ export const Navbar = memo(function Navbar({
             )}
           </div>
 
-          {/* RIGHT: Quick Takvim + Theme Picker Popover + Quick MyList Pill + Account */}
+          {/* RIGHT: Refined Unified Pill Controls (Theme + MyList + Account) */}
           <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onOpenHubTab('schedule')}
-              className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 text-xs font-semibold text-slate-200 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white xl:inline-flex"
-            >
-              <CalendarDots size={15} weight="light" className="text-rose-400" aria-hidden="true" />
-              <span>Takvim</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onOpenHubTab('picker')}
-              className="hidden h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 text-xs font-semibold text-slate-200 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white 2xl:inline-flex"
-            >
-              <DiceFive size={15} weight="light" className="text-rose-400" aria-hidden="true" />
-              <span>Ne İzlesem?</span>
-            </button>
             <button
               type="button"
               popoverTarget="theme-picker-popover"
               popoverTargetAction="toggle"
-              className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.05] px-2.5 text-xs font-semibold text-slate-100 fluid-transition hover:border-rose-400/55 hover:bg-rose-500/15"
+              className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.04] text-slate-200 fluid-transition hover:border-white/20 hover:bg-white/[0.09] hover:text-white"
               title="Renk temasını değiştir"
               aria-label="Tema seç"
             >
-              <Palette size={15} weight="light" className="text-rose-400" aria-hidden="true" />
-              <span className="hidden sm:inline">Tema</span>
+              <Palette size={16} weight="light" className="text-rose-400" aria-hidden="true" />
             </button>
 
             <div
@@ -631,15 +645,15 @@ export const Navbar = memo(function Navbar({
                 activeView === 'hub' && activeHubTab === 'mylist' ? 'page' : undefined
               }
               onClick={() => onOpenHubTab('mylist')}
-              className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold fluid-transition ${
+              className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-semibold fluid-transition ${
                 activeView === 'hub' && activeHubTab === 'mylist'
-                  ? 'border-rose-400 bg-rose-500/25 text-white shadow-[0_0_16px_rgba(251,191,36,0.22)]'
-                  : 'border-white/15 bg-white/[0.05] text-slate-100 hover:border-rose-400/55 hover:bg-rose-500/15'
+                  ? 'border-rose-400/75 bg-rose-500/20 text-white'
+                  : 'border-white/[0.08] bg-white/[0.04] text-slate-200 hover:border-white/20 hover:bg-white/[0.09] hover:text-white'
               }`}
             >
               <ListChecks size={15} weight="light" className="text-rose-400" aria-hidden="true" />
               <span className="hidden sm:inline">Listem</span>
-              <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-white">
+              <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">
                 {myListCount}
               </span>
             </button>
@@ -650,7 +664,7 @@ export const Navbar = memo(function Navbar({
                   type="button"
                   popoverTarget="account-menu-popover"
                   popoverTargetAction="toggle"
-                  className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-2 text-xs font-semibold text-white fluid-transition hover:border-rose-400/55 hover:bg-white/10 sm:pr-3"
+                  className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-2 text-xs font-semibold text-white fluid-transition hover:border-white/20 hover:bg-white/10 sm:pr-3"
                   aria-label="Hesap menüsü"
                 >
                   {authUser.picture ? (
@@ -719,7 +733,7 @@ export const Navbar = memo(function Navbar({
             ) : (
               <a
                 href="/api/auth/google"
-                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-2.5 text-xs font-semibold text-white fluid-transition hover:border-white/30 hover:bg-white/12 sm:px-3"
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.07] px-3 text-xs font-semibold text-white fluid-transition hover:border-white/25 hover:bg-white/14"
                 title="Google hesabınla giriş yap ve listeni bulutta sakla"
               >
                 <GoogleMark />

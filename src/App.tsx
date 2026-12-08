@@ -1076,8 +1076,8 @@ export function App() {
     [voterToken, applySharedSnapshot, showToast],
   )
 
-  const handleSelectAnimeById = useCallback(async (id: number) => {
-    const known = getKnownAnimeById(id)
+  const handleSelectAnimeById = useCallback(async (id: number, preview?: AnimeItem) => {
+    const known = getKnownAnimeById(id) ?? preview ?? null
     if (known) {
       setSelectedAnime(known)
       void fetchModalHydratedBundle(id, known)

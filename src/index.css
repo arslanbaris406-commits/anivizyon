@@ -735,10 +735,10 @@ h4,
 /* Focused, Clean Native modal <dialog> styling & GPU-only Top-Layer animations (per animate-to-from-top-layer guide) */
 dialog.anime-dialog {
   margin: auto;
-  max-width: min(940px, calc(100vw - 1.25rem));
-  max-height: min(92dvh, 700px);
+  max-width: min(1060px, calc(100vw - 1.25rem));
+  max-height: min(94dvh, 760px);
   width: 100%;
-  padding: 0;
+  padding: 0.5rem;
   border: none;
   background: transparent;
   color: var(--color-foreground);
@@ -752,8 +752,9 @@ dialog.anime-dialog {
 
 @media (min-width: 640px) {
   dialog.anime-dialog {
-    max-width: min(940px, calc(100vw - 2rem));
-    max-height: min(90dvh, 660px);
+    max-width: min(1060px, calc(100vw - 2.5rem));
+    max-height: min(92dvh, 750px);
+    padding: 0.75rem;
   }
 }
 

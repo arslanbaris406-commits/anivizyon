@@ -13,6 +13,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -32,7 +33,11 @@ import type {
   AnimeItem,
   VoiceActorNotableRole,
 } from '../types/anime'
-import { isImeComposing } from '../utils/webPlatform'
+import {
+  attachDialogLightDismissFallback,
+  closeTopLayerDialog,
+  isImeComposing,
+} from '../utils/webPlatform'
 
 interface CastAndOstPanelProps {
   initialAnimeId: number | null
@@ -296,6 +301,54 @@ export const CastAndOstPanel = memo(function CastAndOstPanel({
   const activeVaRoles = activeVa
     ? vaRolesMap[activeVa.id] ?? activeVa.notableRoles
     : []
+  const vaDialogRef = useRef<HTMLDialogElement>(null)
+
+  const closeVaModal = useCallback(() => {
+    const dialog = vaDialogRef.current
+    if (dialog && dialog.open) {
+      void closeTopLayerDialog(dialog)
+    } else {
+      setActiveCharacterId(null)
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    const dialog = vaDialogRef.current
+    if (!dialog) return
+    if (activeCharacter) {
+      if (!dialog.open) {
+        dialog.showModal()
+      }
+    } else if (dialog.open) {
+      void closeTopLayerDialog(dialog)
+    }
+  }, [activeCharacter])
+
+  useEffect(() => {
+    const dialog = vaDialogRef.current
+    if (!dialog) return
+
+    const onClose = () => {
+      dialog.returnValue = ''
+      setActiveCharacterId(null)
+    }
+    const onCancel = (e: Event) => {
+      e.preventDefault()
+      void closeTopLayerDialog(dialog)
+    }
+
+    dialog.addEventListener('close', onClose)
+    dialog.addEventListener('cancel', onCancel)
+    const detach = attachDialogLightDismissFallback(dialog, () => {
+      void closeTopLayerDialog(dialog)
+    })
+
+    return () => {
+      dialog.removeEventListener('close', onClose)
+      dialog.removeEventListener('cancel', onCancel)
+      detach()
+    }
+  }, [])
 
   return (
     <div className="flex flex-col gap-5">
@@ -647,105 +700,17 @@ export const CastAndOstPanel = memo(function CastAndOstPanel({
                             )}
                             <button
                               type="button"
-                              aria-expanded={isExpanded}
-                              onClick={() =>
-                                setActiveCharacterId((prev) =>
-                                  prev === char.id ? null : char.id,
-                                )
-                              }
-                              className={`mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold fluid-transition ${
-                                isExpanded
-                                  ? 'border-rose-400 bg-rose-500 text-white'
-                                  : 'border-violet-400/40 bg-violet-500/15 text-violet-100 hover:bg-violet-500/25'
-                              }`}
+                              aria-haspopup="dialog"
+                              onClick={() => setActiveCharacterId(char.id)}
+                              className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-violet-400/40 bg-violet-500/15 px-2.5 py-1 text-[11px] font-semibold text-violet-100 fluid-transition hover:border-violet-300/70 hover:bg-violet-500/28 hover:text-white"
                             >
                               <MicrophoneStage size={12} weight="light" aria-hidden="true" />
-                              <span>{isExpanded ? 'Gizle' : 'Seslendirme'}</span>
+                              <span>Seslendirme</span>
                             </button>
                           </div>
                         </div>
                       )
                     })}
-                  </div>
-                )}
-
-                {/* Revealed Voice Actor Spotlight (0ms name+photo, lazy notable roles!) */}
-                {activeCharacter && (
-                  <div className="toast-enter mt-1 rounded-2xl border border-violet-400/40 bg-gradient-to-br from-violet-500/15 via-[#13172b] to-rose-500/10 p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <span className="inline-flex items-center gap-1.5 rounded-md bg-violet-500/25 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-violet-100">
-                        <MicrophoneStage size={12} weight="fill" aria-hidden="true" />
-                        {activeCharacter.name} — Japonca Seslendirmen (Seiyuu)
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setActiveCharacterId(null)}
-                        aria-label="Seslendirmen kartını kapat"
-                        className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border border-white/15 bg-white/[0.06] text-slate-300 hover:bg-white/15 hover:text-white"
-                      >
-                        <X size={12} weight="bold" aria-hidden="true" />
-                      </button>
-                    </div>
-
-                    {activeVa ? (
-                      <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-start">
-                        <img
-                          src={activeVa.image ?? getPosterPlaceholderSvg(activeVa.name)}
-                          alt={activeVa.name}
-                          className="h-24 w-20 shrink-0 rounded-xl border border-violet-300/35 object-cover shadow-lg"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <h5 className="font-display text-lg font-extrabold text-white">
-                            {activeVa.name}
-                          </h5>
-                          {activeVa.nativeName && (
-                            <p className="text-xs text-slate-300">{activeVa.nativeName}</p>
-                          )}
-
-                          <div className="mt-3">
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                              Diğer Ünlü Rolleri (Tıkla &amp; İncele)
-                            </p>
-                            {loadingVaRolesId === activeVa.id && activeVaRoles.length === 0 ? (
-                              <div className="mt-1.5 flex gap-1.5">
-                                <span className="h-6 w-28 animate-pulse rounded-lg bg-white/10" />
-                                <span className="h-6 w-32 animate-pulse rounded-lg bg-white/10" />
-                              </div>
-                            ) : activeVaRoles.length > 0 ? (
-                              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                                {activeVaRoles.map((role) => (
-                                  <button
-                                    key={`${role.animeId}_${role.characterName}`}
-                                    type="button"
-                                    onClick={() =>
-                                      handlePickById(role.animeId, role.animeTitle)
-                                    }
-                                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.06] px-2.5 py-1 text-[11px] text-slate-200 fluid-transition hover:border-rose-400/55 hover:bg-rose-500/15 hover:text-white"
-                                  >
-                                    <span className="font-semibold text-white">
-                                      {role.characterName || role.animeTitle}
-                                    </span>
-                                    {role.characterName && (
-                                      <span className="text-slate-400">
-                                        • {role.animeTitle}
-                                      </span>
-                                    )}
-                                  </button>
-                                ))}
-                              </div>
-                            ) : (
-                              <p className="mt-1 text-[11px] text-slate-400">
-                                Diğer rol bilgisi bulunamadı.
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="mt-3 text-xs text-slate-300">
-                        Bu karakter için kayıtlı Japonca seslendirmen bilgisi bulunamadı.
-                      </p>
-                    )}
                   </div>
                 )}
               </div>
@@ -881,6 +846,122 @@ export const CastAndOstPanel = memo(function CastAndOstPanel({
           </div>
         </>
       )}
+      {/* Dedicated Centered Voice Actor Modal (Always visible, never hidden below scroll!) */}
+      <dialog
+        ref={vaDialogRef}
+        className="anime-dialog"
+        style={{ maxWidth: 'min(680px, calc(100vw - 1.5rem))' }}
+        aria-label="Seslendirmen profili"
+        {...({ closedby: 'any' } as Record<string, string>)}
+      >
+        {activeCharacter && (
+          <div className="overflow-hidden rounded-2xl border border-violet-400/30 bg-[#0d1120] p-5 shadow-[0_28px_80px_rgba(0,0,0,0.9)] sm:p-6">
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <img
+                  src={activeCharacter.image ?? getPosterPlaceholderSvg(activeCharacter.name)}
+                  alt=""
+                  className="h-9 w-9 shrink-0 rounded-full border border-white/15 object-cover"
+                />
+                <div>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-violet-300">
+                    <MicrophoneStage size={11} weight="fill" aria-hidden="true" />
+                    Japonca Seslendirmen (Seiyuu)
+                  </span>
+                  <p className="text-xs font-bold text-white">
+                    {activeCharacter.name}
+                    {castData?.title ? ` • ${castData.title}` : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                autoFocus
+                onClick={closeVaModal}
+                aria-label="Seslendirmen penceresini kapat"
+                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-white/[0.06] text-slate-300 fluid-transition hover:bg-white/15 hover:text-white"
+              >
+                <X size={15} weight="bold" aria-hidden="true" />
+              </button>
+            </div>
+
+            {activeVa ? (
+              <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-start">
+                <img
+                  src={activeVa.image ?? getPosterPlaceholderSvg(activeVa.name)}
+                  alt={activeVa.name}
+                  className="h-32 w-24 shrink-0 rounded-xl border border-violet-300/35 bg-slate-900 object-cover shadow-[0_14px_34px_rgba(0,0,0,0.65)]"
+                />
+                <div className="min-w-0 flex-1">
+                  <h4 className="font-display text-xl font-extrabold text-white">
+                    {activeVa.name}
+                  </h4>
+                  {activeVa.nativeName && (
+                    <p className="mt-0.5 text-xs text-slate-400">{activeVa.nativeName}</p>
+                  )}
+
+                  <div className="mt-4">
+                    <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Diğer Ünlü Rolleri (Tıkla &amp; İncele)
+                    </p>
+                    {loadingVaRolesId === activeVa.id && activeVaRoles.length === 0 ? (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div className="h-14 animate-pulse rounded-xl bg-white/[0.06]" />
+                        <div className="h-14 animate-pulse rounded-xl bg-white/[0.06]" />
+                        <div className="h-14 animate-pulse rounded-xl bg-white/[0.06]" />
+                        <div className="h-14 animate-pulse rounded-xl bg-white/[0.06]" />
+                      </div>
+                    ) : activeVaRoles.length > 0 ? (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {activeVaRoles.slice(0, 6).map((role) => (
+                          <button
+                            key={`${role.animeId}_${role.characterName}`}
+                            type="button"
+                            onClick={() => {
+                              closeVaModal()
+                              handlePickById(role.animeId, role.animeTitle)
+                            }}
+                            className="group flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-2 text-left fluid-transition hover:border-violet-400/50 hover:bg-white/[0.07]"
+                          >
+                            {role.animeCover && (
+                              <img
+                                src={role.animeCover}
+                                alt=""
+                                width={34}
+                                height={48}
+                                loading="lazy"
+                                className="h-12 w-8.5 shrink-0 rounded-md object-cover"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-xs font-bold text-white group-hover:text-violet-200">
+                                {role.characterName || role.animeTitle}
+                              </p>
+                              {role.characterName && (
+                                <p className="mt-0.5 truncate text-[10.5px] text-slate-400">
+                                  {role.animeTitle}
+                                </p>
+                              )}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-slate-400">
+                        Diğer rol bilgisi bulunamadı.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-4 text-xs text-slate-300">
+                Bu karakter için kayıtlı Japonca seslendirmen bilgisi bulunamadı.
+              </p>
+            )}
+          </div>
+        )}
+      </dialog>
     </div>
   )
 })

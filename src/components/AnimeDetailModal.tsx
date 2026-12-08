@@ -37,12 +37,15 @@ import {
   extractInstantFranchiseFromItem,
   fetchModalHydratedBundle,
   getCachedModalHydratedBundle,
+  getCanonicalFranchise,
+  getKnownAnimeById,
   type ModalHydratedBundle,
 } from '../services/anilist'
 import { getCachedTurkishSynopsis } from '../services/translateTr'
 import type {
   AnimeItem,
   CommunityComment,
+  FranchiseRelation,
   VibeTagId,
 } from '../types/anime'
 import {
@@ -62,7 +65,7 @@ interface AnimeDetailModalProps {
   vibeCounts: Record<number, Partial<Record<VibeTagId, number>>>
   userVibeVotes: Record<number, Partial<Record<VibeTagId, boolean>>>
   onClose: () => void
-  onSelectAnimeId: (id: number) => void
+  onSelectAnimeId: (id: number, preview?: AnimeItem) => void
   onOpenCastTab: (animeId: number) => void
   onOpenStudioTab: (studioName: string) => void
   onToggleMyList: (anime: AnimeItem) => void
@@ -201,8 +204,11 @@ export function AnimeDetailModal({
   }, [onClose])
 
   const resolvedFranchise = useMemo(() => {
+    if (!displayAnime) return null
+    const canonical = getCanonicalFranchise(displayAnime.id)
+    if (canonical && canonical.seasons.length > 0) return canonical
     if (activeBundle) return activeBundle.franchise
-    return displayAnime ? extractInstantFranchiseFromItem(displayAnime) : null
+    return extractInstantFranchiseFromItem(displayAnime)
   }, [activeBundle, displayAnime])
 
   const activeSeasons = useMemo(
@@ -226,9 +232,37 @@ export function AnimeDetailModal({
         buildTurkishSummary(displayAnime))
     : ''
 
-  const switchToAnimeId = (id: number) => {
+  const switchToAnimeId = (id: number, seasonSeed?: FranchiseRelation) => {
     setActiveTab('overview')
     setTrailerAnimeId(null)
+    if (seasonSeed && displayAnime) {
+      const known = getKnownAnimeById(id)
+      const preview: AnimeItem = known
+        ? { ...known, franchise: resolvedFranchise ?? known.franchise }
+        : {
+            ...displayAnime,
+            id: seasonSeed.id,
+            idMal: seasonSeed.idMal ?? null,
+            title: {
+              romaji: seasonSeed.title,
+              english: seasonSeed.title,
+              native: null,
+            },
+            description: '',
+            coverImage: seasonSeed.coverImage || displayAnime.coverImage,
+            averageScore: seasonSeed.averageScore ?? displayAnime.averageScore,
+            popularity: seasonSeed.popularity || displayAnime.popularity,
+            episodes: seasonSeed.episodes,
+            format: seasonSeed.format ?? displayAnime.format,
+            seasonYear: seasonSeed.seasonYear,
+            nextAiringEpisode: null,
+            trailerId: null,
+            trailerSite: null,
+            franchise: resolvedFranchise ?? undefined,
+          }
+      onSelectAnimeId(id, preview)
+      return
+    }
     onSelectAnimeId(id)
   }
 
@@ -301,15 +335,15 @@ export function AnimeDetailModal({
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       {displayAnime && (
-        <div className="flex max-h-[92dvh] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0b0e18] shadow-[0_32px_90px_rgba(0,0,0,0.92)] sm:max-h-[90dvh]">
-          {/* Compact Ambient Top Strip (Slim so the whole modal stays 1 single screen!) */}
-          <div className="relative h-14 w-full shrink-0 overflow-hidden bg-[#101423] sm:h-20">
+        <div className="flex max-h-[89dvh] flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#0b0e18] shadow-[0_24px_64px_rgba(0,0,0,0.88)]">
+          {/* Generous Cinematic Ambient Top Banner Transition */}
+          <div className="relative h-24 w-full shrink-0 overflow-hidden bg-[#101423] sm:h-32">
             {coverUrl && (
               <img
                 src={coverUrl}
                 alt=""
                 aria-hidden="true"
-                className="absolute inset-0 h-full w-full scale-110 object-cover object-center opacity-45 blur-xl"
+                className="absolute inset-0 h-full w-full scale-110 object-cover object-center opacity-50 blur-xl"
               />
             )}
             {bannerUrl && (
@@ -319,18 +353,18 @@ export function AnimeDetailModal({
                 alt=""
                 decoding="async"
                 onLoad={() => setLoadedBannerUrl(bannerUrl)}
-                className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-200 ${
-                  isBannerReady ? 'opacity-55' : 'opacity-0'
+                className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-250 ${
+                  isBannerReady ? 'opacity-72' : 'opacity-0'
                 }`}
               />
             )}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0e18] via-[#0b0e18]/65 to-black/25"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0e18] via-[#0b0e18]/45 to-black/15"
             />
 
             {displayAnime.nextAiringEpisode && (
-              <div className="absolute bottom-2 left-4 hidden items-center gap-1.5 rounded-full border border-rose-400/35 bg-black/70 px-3 py-1 text-[11px] font-semibold text-rose-100 sm:inline-flex">
+              <div className="absolute bottom-3 left-5 hidden items-center gap-1.5 rounded-full border border-rose-400/35 bg-black/70 px-3.5 py-1 text-[11px] font-semibold text-rose-100 sm:inline-flex">
                 <Clock size={12} weight="light" className="text-rose-400" aria-hidden="true" />
                 <span>
                   {displayAnime.nextAiringEpisode.episode}. Bölüm •{' '}
@@ -347,16 +381,16 @@ export function AnimeDetailModal({
               autoFocus
               onClick={requestClose}
               aria-label="Detay penceresini kapat"
-              className="absolute right-3 top-3 inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/65 text-white fluid-transition hover:bg-white/20 active:scale-95"
+              className="absolute right-4 top-3.5 inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-black/65 text-white fluid-transition hover:bg-white/20 active:scale-95"
             >
               <X size={16} weight="bold" aria-hidden="true" />
             </button>
           </div>
 
-          {/* Single-Screen 2-Column Editorial Layout (Zero Outer Vertical Scroll on Desktop) */}
-          <div className="grid flex-1 gap-4 overflow-y-auto px-4 pb-4 pt-2 sm:gap-6 sm:px-6 sm:pb-5 sm:pt-3 md:grid-cols-[204px_1fr] md:overflow-hidden">
+          {/* Spacious Single-Screen 2-Column Editorial Layout (Airy, Uncramped, Zero Outer Scroll) */}
+          <div className="grid flex-1 gap-5 overflow-y-auto px-5 pb-6 pt-3 sm:gap-7 sm:px-7 sm:pb-7 sm:pt-4 md:grid-cols-[220px_1fr] md:overflow-hidden">
             {/* LEFT RAIL: Poster + Stacked Action Buttons */}
-            <div className="flex items-start gap-3.5 md:flex-col md:gap-0">
+            <div className="flex items-start gap-4 md:flex-col md:gap-0">
               <img
                 src={coverUrl || getPosterPlaceholderSvg(getDisplayTitle(displayAnime))}
                 alt={`${getDisplayTitle(displayAnime)} kapak`}
@@ -369,10 +403,10 @@ export function AnimeDetailModal({
                     img.src = getPosterPlaceholderSvg(getDisplayTitle(displayAnime))
                   }
                 }}
-                className="relative z-10 aspect-[2/3] w-20 shrink-0 rounded-xl border border-white/15 bg-slate-900 object-cover shadow-[0_18px_40px_rgba(0,0,0,0.85)] md:-mt-12 md:w-full"
+                className="relative z-10 aspect-[2/3] w-24 shrink-0 rounded-xl border border-white/15 bg-slate-900 object-cover shadow-[0_18px_42px_rgba(0,0,0,0.82)] md:-mt-20 md:w-full"
               />
 
-              <div className="flex min-w-0 flex-1 flex-col gap-2 md:mt-3 md:w-full">
+              <div className="flex min-w-0 flex-1 flex-col gap-2.5 md:mt-3.5 md:w-full">
                 {/* Mobile title visible only on <md */}
                 <h1 className="font-display line-clamp-2 text-lg font-extrabold leading-tight text-white md:hidden">
                   {getDisplayTitle(displayAnime)}
@@ -381,7 +415,7 @@ export function AnimeDetailModal({
                 <button
                   type="button"
                   onClick={() => onToggleMyList(displayAnime)}
-                  className={`inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold fluid-transition active:scale-[0.98] ${
+                  className={`inline-flex h-9.5 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-semibold fluid-transition active:scale-[0.98] ${
                     isInMyList
                       ? 'border border-emerald-400/45 bg-emerald-500/18 text-emerald-100 hover:bg-emerald-500/25'
                       : 'bg-rose-600 text-white hover:bg-rose-500'
@@ -395,7 +429,7 @@ export function AnimeDetailModal({
                   <span>{isInMyList ? 'Listemde' : 'Listeme Ekle'}</span>
                 </button>
 
-                <div className={`grid gap-1.5 ${hasTrailer ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                <div className={`grid gap-2 ${hasTrailer ? 'grid-cols-2' : 'grid-cols-1'}`}>
                   {hasTrailer && (
                     <button
                       type="button"
@@ -404,7 +438,7 @@ export function AnimeDetailModal({
                           prev === displayAnime.id ? null : displayAnime.id,
                         )
                       }
-                      className={`inline-flex h-8 cursor-pointer items-center justify-center gap-1 rounded-xl border px-2 text-[11px] font-semibold fluid-transition active:scale-[0.98] ${
+                      className={`inline-flex h-8.5 cursor-pointer items-center justify-center gap-1 rounded-xl border px-2.5 text-[11px] font-semibold fluid-transition active:scale-[0.98] ${
                         showTrailer
                           ? 'border-rose-400/65 bg-rose-500/20 text-white'
                           : 'border-white/12 bg-white/[0.04] text-slate-200 hover:bg-white/[0.09] hover:text-white'
@@ -418,7 +452,7 @@ export function AnimeDetailModal({
                   <button
                     type="button"
                     onClick={() => onOpenCastTab(displayAnime.id)}
-                    className="inline-flex h-8 cursor-pointer items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/[0.04] px-2 text-[11px] font-semibold text-slate-200 fluid-transition hover:bg-white/[0.09] hover:text-white active:scale-[0.98]"
+                    className="inline-flex h-8.5 cursor-pointer items-center justify-center gap-1 rounded-xl border border-white/12 bg-white/[0.04] px-2.5 text-[11px] font-semibold text-slate-200 fluid-transition hover:bg-white/[0.09] hover:text-white active:scale-[0.98]"
                   >
                     <MicrophoneStage size={13} weight="light" aria-hidden="true" />
                     <span>Kadro &amp; OST</span>
@@ -438,7 +472,7 @@ export function AnimeDetailModal({
               {/* Desktop Title */}
               <h1
                 id={headingId}
-                className="hidden font-display line-clamp-2 text-2xl font-extrabold leading-tight tracking-tight text-white md:block"
+                className="hidden font-display line-clamp-2 text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-[27px] md:block"
               >
                 {getDisplayTitle(displayAnime)}
               </h1>
@@ -601,7 +635,7 @@ export function AnimeDetailModal({
                                 aria-pressed={isCurrent}
                                 title={seasonEntry.title}
                                 onMouseEnter={() => void fetchModalHydratedBundle(seasonEntry.id)}
-                                onClick={() => switchToAnimeId(seasonEntry.id)}
+                                onClick={() => switchToAnimeId(seasonEntry.id, seasonEntry)}
                                 className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold fluid-transition active:scale-[0.98] ${
                                   isCurrent
                                     ? 'border-rose-500 bg-rose-600 text-white'

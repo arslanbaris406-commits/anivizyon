@@ -428,14 +428,31 @@ export function analyzeLogicalSeasons(seasons: FranchiseRelation[]): {
   return { logicalCount: Math.max(1, seasonNum), labels }
 }
 
+const NON_MAIN_SEASON_TITLE_RE =
+  /\b(pv|cm|promo|teaser|commercial|recap|summary|digest|chibi|mini|sanpo|picture drama|theater|theatre|prologue|oad|ova|preview|episode\s*0|recapitulation|chronicle|recollection|memories|specials?)\b/i
+
 function isMainSeriesSeasonFormat(
   format: string | null,
   episodes: number | null,
   allowTvShort = false,
+  title?: string | null,
+  rootFormat?: string | null,
 ): boolean {
-  if (format === 'TV' || format === 'ONA') {
-    // Exclude 1-3 episode TV specials/prologues/OVAs from inflating main season counts
+  if (title && NON_MAIN_SEASON_TITLE_RE.test(title)) {
+    return false
+  }
+  if (format === 'TV') {
     if (typeof episodes === 'number' && episodes > 0 && episodes <= 3) {
+      return false
+    }
+    return true
+  }
+  if (format === 'ONA') {
+    if (typeof episodes === 'number' && episodes > 0 && episodes <= 5) {
+      return false
+    }
+    // Only allow unknown-episode ONA as a main season if the root series itself is ONA (prevents PV/web promos)
+    if (episodes === null && rootFormat !== 'ONA') {
       return false
     }
     return true
@@ -444,6 +461,23 @@ function isMainSeriesSeasonFormat(
     return typeof episodes !== 'number' || episodes >= 4
   }
   return false
+}
+
+const canonicalFranchiseCache = new Map<number, FranchiseSplit>()
+
+export function getCanonicalFranchise(animeId: number): FranchiseSplit | null {
+  return canonicalFranchiseCache.get(animeId) ?? null
+}
+
+function registerCanonicalFranchise(franchise: FranchiseSplit): FranchiseSplit {
+  if (franchise.seasons.length === 0) return franchise
+  for (const s of franchise.seasons) {
+    const existing = canonicalFranchiseCache.get(s.id)
+    if (!existing || franchise.seasons.length >= existing.seasons.length) {
+      canonicalFranchiseCache.set(s.id, franchise)
+    }
+  }
+  return franchise
 }
 
 function extractFranchiseFromNestedRaw(raw: AniListRawMedia): FranchiseSplit {
@@ -471,8 +505,14 @@ function extractFranchiseFromNestedRaw(raw: AniListRawMedia): FranchiseSplit {
       const node = edge.node
       if (!node || node.type !== 'ANIME' || node.format === 'MUSIC') continue
       if (visitedSeasons.has(node.id)) continue
-      const isShortNonMain =
-        !isMainSeriesSeasonFormat(node.format, node.episodes, rootIsTvShort)
+      const nodeTitle = node.title.english || node.title.romaji
+      const isShortNonMain = !isMainSeriesSeasonFormat(
+        node.format,
+        node.episodes,
+        rootIsTvShort,
+        nodeTitle,
+        raw.format,
+      )
       if (
         edge.relationType === 'SIDE_STORY' ||
         edge.relationType === 'SPIN_OFF' ||
@@ -490,7 +530,14 @@ function extractFranchiseFromNestedRaw(raw: AniListRawMedia): FranchiseSplit {
     node: NonNullable<AniListRawRelationEdge['node']>,
   ): boolean => {
     if (node.type !== 'ANIME') return false
-    return isMainSeriesSeasonFormat(node.format, node.episodes, rootIsTvShort)
+    const nodeTitle = node.title.english || node.title.romaji
+    return isMainSeriesSeasonFormat(
+      node.format,
+      node.episodes,
+      rootIsTvShort,
+      nodeTitle,
+      raw.format,
+    )
   }
 
   // Walk backwards along nested PREQUEL TV edges (bridging across a sequel/prequel MOVIE or SPECIAL if needed)
@@ -590,6 +637,8 @@ function extractFranchiseFromNestedRaw(raw: AniListRawMedia): FranchiseSplit {
  * 0ms synchronous initial season/follow-up extraction directly from the card's already-loaded relations.
  */
 export function extractInstantFranchiseFromItem(item: AnimeItem): FranchiseSplit {
+  const canonical = canonicalFranchiseCache.get(item.id)
+  if (canonical) return canonical
   if (item.franchise) return item.franchise
 
   const rootIsTvShort = item.format === 'TV_SHORT'
@@ -613,7 +662,7 @@ export function extractInstantFranchiseFromItem(item: AnimeItem): FranchiseSplit
   for (const rel of item.relations) {
     if (
       (rel.relationType === 'PREQUEL' || rel.relationType === 'SEQUEL') &&
-      isMainSeriesSeasonFormat(rel.format, rel.episodes, rootIsTvShort) &&
+      isMainSeriesSeasonFormat(rel.format, rel.episodes, rootIsTvShort, rel.title, item.format) &&
       !visitedSeasons.has(rel.id)
     ) {
       visitedSeasons.add(rel.id)
@@ -2891,21 +2940,109 @@ export function computeSeriesOverallStats(
   }
 }
 
+/**
+ * Fast 1-hop head extension when user enters a multi-season franchise from a later season (e.g. S4 -> S1)
+ * so every season in the franchise resolves to the exact same canonical season list.
+ */
+async function extendFranchiseHead(
+  current: FranchiseSplit,
+): Promise<FranchiseSplit> {
+  if (current.seasons.length < 2) return current
+  const head = current.seasons[0]
+  if (!head) return current
+
+  const query = `
+    query ($id: Int) {
+      Media(id: $id, type: ANIME, isAdult: false) {
+        ${RELATION_NODE_FIELDS}
+        ${NESTED_RELATIONS_3}
+      }
+    }
+  `
+
+  try {
+    const data = await queryAniList<{ Media: AniListRawMedia }>(
+      query,
+      { id: head.id },
+      `franchise_head_v1_${head.id}`,
+      { priority: 'low' },
+    )
+    const headSplit = extractFranchiseFromNestedRaw(data.Media)
+    const seenIds = new Set(current.seasons.map((s) => s.id))
+    const prepended: FranchiseRelation[] = []
+    for (const s of headSplit.seasons) {
+      if (s.id === head.id) break
+      if (!seenIds.has(s.id)) {
+        seenIds.add(s.id)
+        prepended.push(s)
+      }
+    }
+    if (prepended.length === 0) return current
+
+    const followUpMap = new Map(current.followUps.map((f) => [f.id, f]))
+    for (const f of headSplit.followUps) {
+      if (!seenIds.has(f.id) && !followUpMap.has(f.id)) {
+        followUpMap.set(f.id, f)
+      }
+    }
+
+    return {
+      seasons: [...prepended, ...current.seasons],
+      followUps: Array.from(followUpMap.values())
+        .sort((a, b) => b.popularity - a.popularity)
+        .slice(0, 6),
+    }
+  } catch {
+    return current
+  }
+}
+
 async function resolveExtendedFranchise(
   detail: AnimeItem,
-  maxHops = 1,
+  maxHops = 2,
 ): Promise<FranchiseSplit> {
+  const existingCanonical = canonicalFranchiseCache.get(detail.id)
+  if (existingCanonical && existingCanonical.seasons.length >= 2) {
+    return existingCanonical
+  }
+
   let franchise: FranchiseSplit =
     detail.franchise ?? extractInstantFranchiseFromItem(detail)
 
   for (let hop = 0; hop < maxHops; hop++) {
     if (franchise.seasons.length < 2) break
-    const extended = await extendFranchiseTail(franchise)
-    if (extended.seasons.length <= franchise.seasons.length) break
-    franchise = extended
+    const [headExt, tailExt] = await Promise.all([
+      extendFranchiseHead(franchise),
+      extendFranchiseTail(franchise),
+    ])
+    const seen = new Set<number>()
+    const mergedSeasons: FranchiseRelation[] = []
+    for (const s of [...headExt.seasons, ...franchise.seasons, ...tailExt.seasons]) {
+      if (!seen.has(s.id)) {
+        seen.add(s.id)
+        mergedSeasons.push(s)
+      }
+    }
+    const followUpMap = new Map<number, FranchiseRelation>()
+    for (const f of [...headExt.followUps, ...franchise.followUps, ...tailExt.followUps]) {
+      if (!seen.has(f.id) && !followUpMap.has(f.id)) {
+        followUpMap.set(f.id, f)
+      }
+    }
+    const nextFranchise: FranchiseSplit = {
+      seasons: mergedSeasons,
+      followUps: Array.from(followUpMap.values())
+        .sort((a, b) => b.popularity - a.popularity)
+        .slice(0, 6),
+    }
+    if (nextFranchise.seasons.length <= franchise.seasons.length) {
+      franchise = nextFranchise
+      break
+    }
+    franchise = nextFranchise
   }
 
-  return franchise
+  return registerCanonicalFranchise(franchise)
 }
 
 function fetchMalStatsBounded(
@@ -2960,9 +3097,10 @@ export async function fetchModalHydratedBundle(
       const detail = (await fetchAnimeDetailById(animeId)) ?? seedAnime ?? null
       if (!detail) return null
 
-      const franchise: FranchiseSplit =
-        detail.franchise ?? extractInstantFranchiseFromItem(detail)
-      const turkishSynopsis = await getTurkishSynopsis(detail)
+      const [franchise, turkishSynopsis] = await Promise.all([
+        resolveExtendedFranchise(detail, 2),
+        getTurkishSynopsis(detail),
+      ])
 
       const enrichedAnime: AnimeItem = { ...detail, franchise }
       const bundle: ModalHydratedBundle = {

@@ -40,7 +40,6 @@ import {
   computeSeriesOverallStats,
   extractInstantFranchiseFromItem,
   fetchAnimeCoversByIds,
-  fetchAnimeDetailById,
   fetchFullSeriesBundle,
   fetchModalHydratedBundle,
   fetchSeasonArchive,
@@ -285,6 +284,7 @@ function ComparePickerInput({
                   <li key={item.id}>
                     <button
                       type="button"
+                      onMouseEnter={() => void fetchFullSeriesBundle(item.id)}
                       onClick={() => pick(item)}
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left fluid-transition hover:bg-white/[0.08]"
                     >
@@ -381,80 +381,49 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
   }, [initialSubMode, initialStudioName])
 
   const loadComparePair = useCallback(async (leftId: number, rightId: number) => {
-    // Stage 1: Instant 0ms paint from cache / local index
     const cachedA = getCachedFullSeriesBundle(leftId)
     const cachedB = getCachedFullSeriesBundle(rightId)
-    const knownA = cachedA?.anime ?? getKnownAnimeById(leftId)
-    const knownB = cachedB?.anime ?? getKnownAnimeById(rightId)
 
-    if (cachedA) {
+    // If both verified bundles are already warm (cached or hover-prefetched), swap in 0ms atomically!
+    if (cachedA && cachedB) {
       setLeftAnime(cachedA.anime)
       setLeftStats(cachedA.stats)
-    } else if (knownA) {
-      setLeftAnime(knownA)
-      setLeftStats(computeSeriesOverallStats(knownA, extractInstantFranchiseFromItem(knownA)))
-    }
-
-    if (cachedB) {
       setRightAnime(cachedB.anime)
       setRightStats(cachedB.stats)
-    } else if (knownB) {
-      setRightAnime(knownB)
-      setRightStats(computeSeriesOverallStats(knownB, extractInstantFranchiseFromItem(knownB)))
+      setCompareLoading(false)
+      return
     }
 
-    if (cachedA && cachedB) return
-
-    // Stage 2: Fast AniList detail paint (~250ms) so cards never wait on slow external MAL API
-    setCompareLoading(!knownA || !knownB)
+    // Never flash temporary numbers that jump 1s later — resolve full verified bundles atomically in one paint
+    setCompareLoading(true)
     try {
-      const [fastA, fastB] = await Promise.all([
-        cachedA ? Promise.resolve(cachedA.anime) : fetchAnimeDetailById(leftId),
-        cachedB ? Promise.resolve(cachedB.anime) : fetchAnimeDetailById(rightId),
+      const [fullA, fullB] = await Promise.all([
+        cachedA ? Promise.resolve(cachedA) : fetchFullSeriesBundle(leftId),
+        cachedB ? Promise.resolve(cachedB) : fetchFullSeriesBundle(rightId),
       ])
-      if (fastA && !cachedA) {
-        setLeftAnime(fastA)
-        setLeftStats(
-          computeSeriesOverallStats(
-            fastA,
-            fastA.franchise ?? extractInstantFranchiseFromItem(fastA),
-          ),
-        )
+      if (fullA) {
+        setLeftAnime(fullA.anime)
+        setLeftStats(fullA.stats)
       }
-      if (fastB && !cachedB) {
-        setRightAnime(fastB)
-        setRightStats(
-          computeSeriesOverallStats(
-            fastB,
-            fastB.franchise ?? extractInstantFranchiseFromItem(fastB),
-          ),
-        )
+      if (fullB) {
+        setRightAnime(fullB.anime)
+        setRightStats(fullB.stats)
       }
     } finally {
       setCompareLoading(false)
     }
-
-    // Stage 3: Silently enrich extended seasons + verified MAL stats without blocking UI
-    void Promise.all([
-      cachedA ? Promise.resolve(cachedA) : fetchFullSeriesBundle(leftId),
-      cachedB ? Promise.resolve(cachedB) : fetchFullSeriesBundle(rightId),
-    ]).then(([fullA, fullB]) => {
-      if (fullA) {
-        setLeftAnime((curr) => (curr?.id === leftId ? fullA.anime : curr))
-        setLeftStats(fullA.stats)
-      }
-      if (fullB) {
-        setRightAnime((curr) => (curr?.id === rightId ? fullB.anime : curr))
-        setRightStats(fullB.stats)
-      }
-    })
   }, [])
 
-  // Auto-load a popular comparison on first entry so Compare view is immediately alive
+  // Auto-load initial comparison & silently pre-warm top presets so switching is instant & atomic
   useEffect(() => {
     if (subMode !== 'compare' || compareInitializedRef.current) return
     compareInitializedRef.current = true
-    void loadComparePair(COMPARE_PRESETS[0].leftId, COMPARE_PRESETS[0].rightId)
+    void loadComparePair(COMPARE_PRESETS[0].leftId, COMPARE_PRESETS[0].rightId).then(() => {
+      for (const preset of COMPARE_PRESETS.slice(1, 3)) {
+        void fetchFullSeriesBundle(preset.leftId)
+        void fetchFullSeriesBundle(preset.rightId)
+      }
+    })
   }, [subMode, loadComparePair])
 
   const handleSelectCompareSide = useCallback(
@@ -471,26 +440,20 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
         return
       }
 
-      const instantStats = computeSeriesOverallStats(
-        picked,
-        extractInstantFranchiseFromItem(picked),
-      )
-      if (side === 'left') {
-        setLeftAnime(picked)
-        setLeftStats(instantStats)
-      } else {
-        setRightAnime(picked)
-        setRightStats(instantStats)
-      }
-      // Resolve full multi-season franchise + bounded MAL stats in parallel
-      const bundle = await fetchFullSeriesBundle(picked.id)
-      if (!bundle) return
-      if (side === 'left') {
-        setLeftAnime((curr) => (curr?.id === picked.id ? bundle.anime : curr))
-        setLeftStats(bundle.stats)
-      } else {
-        setRightAnime((curr) => (curr?.id === picked.id ? bundle.anime : curr))
-        setRightStats(bundle.stats)
+      // Resolve full verified bundle before painting so numbers never jump after appearing
+      setCompareLoading(true)
+      try {
+        const bundle = await fetchFullSeriesBundle(picked.id)
+        if (!bundle) return
+        if (side === 'left') {
+          setLeftAnime(bundle.anime)
+          setLeftStats(bundle.stats)
+        } else {
+          setRightAnime(bundle.anime)
+          setRightStats(bundle.stats)
+        }
+      } finally {
+        setCompareLoading(false)
       }
     },
     [],
@@ -854,10 +817,13 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
             </div>
           </div>
 
-          {compareLoading && (!leftAnime || !rightAnime) ? (
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="h-56 animate-pulse rounded-2xl border border-white/10 bg-white/[0.04]" />
-              <div className="h-56 animate-pulse rounded-2xl border border-white/10 bg-white/[0.04]" />
+          {compareLoading ? (
+            <div className="panel-animate flex flex-col gap-3.5" aria-busy="true">
+              <div className="grid gap-3.5 md:grid-cols-2">
+                <div className="h-36 animate-pulse rounded-2xl border border-white/10 bg-white/[0.04]" />
+                <div className="h-36 animate-pulse rounded-2xl border border-white/10 bg-white/[0.04]" />
+              </div>
+              <div className="h-64 animate-pulse rounded-2xl border border-white/10 bg-white/[0.03]" />
             </div>
           ) : (
             leftAnime &&
