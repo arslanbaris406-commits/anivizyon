@@ -1,4 +1,5 @@
 import { getCurrentAnimeSeason, translateGenre } from '../data/turkishTaxonomy'
+import { getTurkishSynopsis } from './translateTr'
 
 async function loadFallbackData() {
   return import('../data/fallbackAnime')
@@ -2874,6 +2875,133 @@ export function computeSeriesOverallStats(
   }
 }
 
+async function resolveExtendedFranchise(detail: AnimeItem): Promise<FranchiseSplit> {
+  let franchise: FranchiseSplit =
+    detail.franchise ?? extractInstantFranchiseFromItem(detail)
+
+  // Walk up to 2 extra tail hops in one fast pass (covering up to 6+ seasons)
+  for (let hop = 0; hop < 2; hop++) {
+    if (franchise.seasons.length < 2) break
+    const extended = await extendFranchiseTail(franchise)
+    if (extended.seasons.length <= franchise.seasons.length) break
+    franchise = extended
+  }
+
+  return franchise
+}
+
+function fetchMalStatsBounded(
+  malId: number | null | undefined,
+  timeoutMs = 1600,
+): Promise<MalAnimeStats | null> {
+  if (!malId || !Number.isInteger(malId) || malId <= 0) {
+    return Promise.resolve(null)
+  }
+  const cached = malStatsMemoryCache.get(malId)
+  if (cached) return Promise.resolve(cached)
+
+  return Promise.race([
+    fetchMalStatsForAnime(malId),
+    new Promise<null>((resolve) => {
+      globalThis.setTimeout(() => resolve(null), timeoutMs)
+    }),
+  ])
+}
+
+function preloadImageBounded(url: string | null | undefined, timeoutMs = 450): Promise<void> {
+  if (!url || !/^https?:\/\//.test(url) || typeof Image === 'undefined') {
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => {
+    let settled = false
+    const done = () => {
+      if (settled) return
+      settled = true
+      globalThis.clearTimeout(timer)
+      resolve()
+    }
+    const timer = globalThis.setTimeout(done, timeoutMs)
+    const img = new Image()
+    img.decoding = 'async'
+    img.onload = done
+    img.onerror = done
+    img.src = url
+  })
+}
+
+export interface ModalHydratedBundle {
+  anime: AnimeItem
+  franchise: FranchiseSplit
+  malStats: MalAnimeStats | null
+  turkishSynopsis: string
+}
+
+const modalHydratedCache = new Map<number, ModalHydratedBundle>()
+const modalHydratedInFlight = new Map<number, Promise<ModalHydratedBundle | null>>()
+
+export function getCachedModalHydratedBundle(animeId: number): ModalHydratedBundle | null {
+  return modalHydratedCache.get(animeId) ?? null
+}
+
+/**
+ * Fetches and caches EVERY piece needed by AnimeDetailModal (rich AniList detail,
+ * extended multi-season franchise, verified MAL stats, Turkish plot synopsis, and banner preload)
+ * in parallel so all header badges, tabs, buttons, and body render at the exact same moment.
+ */
+export async function fetchModalHydratedBundle(
+  animeId: number,
+  seedAnime?: AnimeItem | null,
+): Promise<ModalHydratedBundle | null> {
+  const existing = modalHydratedCache.get(animeId)
+  if (existing) return existing
+
+  const pending = modalHydratedInFlight.get(animeId)
+  if (pending) return pending
+
+  const promise = (async (): Promise<ModalHydratedBundle | null> => {
+    try {
+      const detail = (await fetchAnimeDetailById(animeId)) ?? seedAnime ?? null
+      if (!detail) return null
+
+      const baseFranchise: FranchiseSplit =
+        detail.franchise ?? extractInstantFranchiseFromItem(detail)
+      const initialRootMalId =
+        baseFranchise.seasons[0]?.idMal ?? detail.idMal ?? null
+
+      const [franchise, malStats, turkishSynopsis] = await Promise.all([
+        resolveExtendedFranchise(detail),
+        fetchMalStatsBounded(initialRootMalId, 1600),
+        getTurkishSynopsis(detail),
+        preloadImageBounded(detail.bannerImage, 450),
+      ])
+
+      const enrichedAnime: AnimeItem = { ...detail, franchise }
+      const bundle: ModalHydratedBundle = {
+        anime: enrichedAnime,
+        franchise,
+        malStats,
+        turkishSynopsis,
+      }
+      modalHydratedCache.set(animeId, bundle)
+
+      // Share with Compare studio cache too
+      const seriesStats = computeSeriesOverallStats(enrichedAnime, franchise, malStats)
+      if (malStats?.members || !seriesStats.rootMalId) {
+        fullSeriesBundleCache.set(animeId, { anime: enrichedAnime, stats: seriesStats })
+      }
+
+      return bundle
+    } catch {
+      return null
+    } finally {
+      modalHydratedInFlight.delete(animeId)
+    }
+  })()
+
+  modalHydratedInFlight.set(animeId, promise)
+  return promise
+}
+
 const fullSeriesBundleCache = new Map<
   number,
   { anime: AnimeItem; stats: SeriesOverallStats }
@@ -2892,19 +3020,19 @@ export async function fetchFullSeriesBundle(
   const detail = await fetchAnimeDetailById(animeId)
   if (!detail) return null
 
-  let franchise: FranchiseSplit =
-    detail.franchise ?? extractInstantFranchiseFromItem(detail)
+  const baseFranchise = detail.franchise ?? extractInstantFranchiseFromItem(detail)
+  const initialMalId = pickFlagshipMalId(detail, baseFranchise.seasons)
 
-  // Walk up to 3 extra tail hops so long series (AoT, Demon Slayer, MHA, etc.) are fully summed
-  for (let hop = 0; hop < 3; hop++) {
-    if (franchise.seasons.length < 2) break
-    const extended = await extendFranchiseTail(franchise)
-    if (extended.seasons.length <= franchise.seasons.length) break
-    franchise = extended
-  }
+  const [franchise, initialMalStats] = await Promise.all([
+    resolveExtendedFranchise(detail),
+    fetchMalStatsForAnime(initialMalId),
+  ])
 
   const rootMalId = pickFlagshipMalId(detail, franchise.seasons)
-  const malStats = await fetchMalStatsForAnime(rootMalId)
+  const malStats =
+    rootMalId && rootMalId !== initialMalId
+      ? (await fetchMalStatsForAnime(rootMalId)) ?? initialMalStats
+      : initialMalStats
 
   const enrichedAnime: AnimeItem = { ...detail, franchise }
   const stats = computeSeriesOverallStats(enrichedAnime, franchise, malStats)

@@ -35,17 +35,14 @@ import {
 import { useCountdown } from '../hooks/useCountdown'
 import {
   analyzeLogicalSeasons,
-  extendFranchiseTail,
   extractInstantFranchiseFromItem,
-  fetchAnimeDetailById,
-  fetchMalStatsForAnime,
+  fetchModalHydratedBundle,
+  getCachedModalHydratedBundle,
+  type ModalHydratedBundle,
 } from '../services/anilist'
-import { getCachedTurkishSynopsis, getTurkishSynopsis } from '../services/translateTr'
 import type {
   AnimeItem,
   CommunityComment,
-  FranchiseSplit,
-  MalAnimeStats,
   VibeTagId,
 } from '../types/anime'
 import {
@@ -117,21 +114,12 @@ export function AnimeDetailModal({
   const headingId = useId()
 
   const [activeTab, setActiveTab] = useState<ModalTabId>('overview')
-  const [fetchedDetail, setFetchedDetail] = useState<{
+  const [hydratedState, setHydratedState] = useState<{
     id: number
-    data: AnimeItem
-  } | null>(null)
-  const [franchiseData, setFranchiseData] = useState<FranchiseSplit | null>(null)
-  const [malStatsState, setMalStatsState] = useState<{
-    malId: number
-    data: MalAnimeStats | null
+    bundle: ModalHydratedBundle
   } | null>(null)
   const [extrasOpen, setExtrasOpen] = useState(false)
   const [loadedBannerUrl, setLoadedBannerUrl] = useState<string | null>(null)
-  const [translatedSynopsis, setTranslatedSynopsis] = useState<{
-    id: number
-    text: string
-  } | null>(null)
   const [trailerAnimeId, setTrailerAnimeId] = useState<number | null>(null)
   const [authorName, setAuthorName] = useState(defaultAuthorName ?? '')
 
@@ -145,120 +133,57 @@ export function AnimeDetailModal({
   const [isSpoiler, setIsSpoiler] = useState(false)
   const [revealedSpoilers, setRevealedSpoilers] = useState<Record<string, boolean>>({})
 
-  const detail =
-    anime && fetchedDetail?.id === anime.id ? fetchedDetail.data : anime
+  const cachedBundle = anime ? getCachedModalHydratedBundle(anime.id) : null
+  const activeBundle =
+    cachedBundle ??
+    (anime && hydratedState?.id === anime.id ? hydratedState.bundle : null)
+
+  const detail = activeBundle?.anime ?? anime
+  const isModalReady = Boolean(activeBundle)
   const showTrailer = Boolean(anime && trailerAnimeId === anime.id)
   const countdown = useCountdown(detail?.nextAiringEpisode?.airingAt)
 
   useEffect(() => {
     if (!anime) return
     let active = true
-    let tailTimer = 0
-    setActiveTab('overview')
-    setExtrasOpen(false)
-
-    void fetchAnimeDetailById(anime.id).then((rich) => {
-      if (!active || !rich) return
-      startTransition(() => {
-        setFetchedDetail({ id: anime.id, data: rich })
-        if (rich.franchise) {
-          const nextFranchise = rich.franchise
-          setFranchiseData((prev) => {
-            if (
-              prev &&
-              prev.seasons.length >= nextFranchise.seasons.length &&
-              prev.seasons.some((s) => s.id === rich.id)
-            ) {
-              return prev
-            }
-            return nextFranchise
-          })
-        }
-      })
-
-      if (rich.franchise && rich.franchise.seasons.length >= 2) {
-        const seedFranchise = rich.franchise
-        tailTimer = window.setTimeout(() => {
-          void (async () => {
-            let current = seedFranchise
-            for (let hop = 0; hop < 3; hop++) {
-              const extended = await extendFranchiseTail(current)
-              if (!active) return
-              if (extended.seasons.length <= current.seasons.length) break
-              current = extended
-              startTransition(() => {
-                setFranchiseData(current)
-              })
-            }
-          })()
-        }, 220)
+    const alreadyCached = getCachedModalHydratedBundle(anime.id)
+    if (alreadyCached) {
+      return () => {
+        active = false
       }
+    }
+
+    void fetchModalHydratedBundle(anime.id, anime).then((bundle) => {
+      if (!active || !bundle) return
+      startTransition(() => {
+        setActiveTab('overview')
+        setExtrasOpen(false)
+        setHydratedState({ id: anime.id, bundle })
+      })
     })
+
     return () => {
       active = false
-      window.clearTimeout(tailTimer)
     }
   }, [anime])
 
   const displayAnime = detail ?? anime
 
-  const instantFranchise = useMemo(
-    () => (displayAnime ? extractInstantFranchiseFromItem(displayAnime) : null),
-    [displayAnime],
+  const resolvedFranchise = useMemo(() => {
+    if (activeBundle) return activeBundle.franchise
+    return displayAnime ? extractInstantFranchiseFromItem(displayAnime) : null
+  }, [activeBundle, displayAnime])
+
+  const activeSeasons = useMemo(
+    () => resolvedFranchise?.seasons ?? [],
+    [resolvedFranchise],
+  )
+  const activeFollowUps = useMemo(
+    () => resolvedFranchise?.followUps ?? [],
+    [resolvedFranchise],
   )
 
-  const resolvedFranchise = useMemo(() => {
-    if (!displayAnime) return null
-    if (
-      franchiseData &&
-      (franchiseData.seasons.some((s) => s.id === displayAnime.id) ||
-        franchiseData.followUps.some((f) => f.id === displayAnime.id))
-    ) {
-      return franchiseData
-    }
-    return instantFranchise
-  }, [displayAnime, franchiseData, instantFranchise])
-
-  const activeSeasons = resolvedFranchise?.seasons ?? []
-  const activeFollowUps = resolvedFranchise?.followUps ?? []
-
-  const rootMalId = activeSeasons[0]?.idMal ?? displayAnime?.idMal ?? null
-
-  useEffect(() => {
-    if (!rootMalId) return
-    let active = true
-    void fetchMalStatsForAnime(rootMalId).then((stats) => {
-      if (active) {
-        setMalStatsState({ malId: rootMalId, data: stats })
-      }
-    })
-    return () => {
-      active = false
-    }
-  }, [rootMalId])
-
-  const malStats =
-    rootMalId && malStatsState?.malId === rootMalId ? malStatsState.data : null
-
-  useEffect(() => {
-    if (!detail) return
-    const syncCached = getCachedTurkishSynopsis(detail.id)
-    if (syncCached) return
-    let active = true
-    const timer = window.setTimeout(() => {
-      void getTurkishSynopsis(detail).then((trText) => {
-        if (active) {
-          startTransition(() => {
-            setTranslatedSynopsis({ id: detail.id, text: trText })
-          })
-        }
-      })
-    }, 160)
-    return () => {
-      active = false
-      window.clearTimeout(timer)
-    }
-  }, [detail])
+  const malStats = activeBundle?.malStats ?? null
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current
@@ -282,7 +207,6 @@ export function AnimeDetailModal({
 
     const handleClose = () => {
       dialog.returnValue = ''
-      setFranchiseData(null)
       setExtrasOpen(false)
       setActiveTab('overview')
       onClose()
@@ -306,11 +230,7 @@ export function AnimeDetailModal({
     }
   }, [onClose])
 
-  const turkishBody = detail
-    ? (translatedSynopsis?.id === detail.id
-        ? translatedSynopsis.text
-        : getCachedTurkishSynopsis(detail.id))
-    : null
+  const turkishBody = activeBundle?.turkishSynopsis ?? null
 
   const turkishParagraphs = useMemo(
     () =>
@@ -346,6 +266,12 @@ export function AnimeDetailModal({
 
   const verifiedViewers = malStats?.members ?? peakAniListPopularity
   const viewerSourceLabel = malStats?.members ? 'MAL' : 'AniList'
+
+  const switchToAnimeId = (id: number) => {
+    setActiveTab('overview')
+    setExtrasOpen(false)
+    onSelectAnimeId(id)
+  }
 
   const requestClose = () => {
     const dialog = dialogRef.current
@@ -480,103 +406,138 @@ export function AnimeDetailModal({
                     {getDisplayTitle(displayAnime)}
                   </h1>
 
-                  {/* Crisp Key Facts Row */}
-                  <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-300">
-                    {displayAnime.averageScore && (
-                      <span className="inline-flex items-center gap-1 font-bold text-amber-300">
-                        <Star size={12} weight="fill" aria-hidden="true" />
-                        %{displayAnime.averageScore}
-                        {malStats?.score && (
-                          <span className="font-medium text-slate-400">
-                            (MAL {malStats.score.toFixed(2)})
+                  {!isModalReady ? (
+                    <div className="mt-2.5 flex flex-col gap-2" aria-hidden="true">
+                      <div className="h-3.5 w-64 max-w-full animate-pulse rounded bg-white/10" />
+                      <div className="h-3 w-44 max-w-full animate-pulse rounded bg-white/8" />
+                      <div className="mt-0.5 flex gap-1.5">
+                        <div className="h-5 w-16 animate-pulse rounded-md bg-white/8" />
+                        <div className="h-5 w-16 animate-pulse rounded-md bg-white/8" />
+                        <div className="h-5 w-20 animate-pulse rounded-md bg-white/8" />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="panel-animate">
+                      {/* Crisp Key Facts Row */}
+                      <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-300">
+                        {displayAnime.averageScore && (
+                          <span className="inline-flex items-center gap-1 font-bold text-amber-300">
+                            <Star size={12} weight="fill" aria-hidden="true" />
+                            %{displayAnime.averageScore}
+                            {malStats?.score && (
+                              <span className="font-medium text-slate-400">
+                                (MAL {malStats.score.toFixed(2)})
+                              </span>
+                            )}
                           </span>
                         )}
-                      </span>
-                    )}
 
-                    <span className="text-slate-600">•</span>
-                    <span>
-                      {seasonAnalysis.logicalCount > 1
-                        ? `${seasonAnalysis.logicalCount} Sezon`
-                        : translateFormat(displayAnime.format)}
-                      {overallSeriesEpisodes > 0
-                        ? ` (${overallSeriesEpisodes} Böl)`
-                        : displayAnime.episodes
-                          ? ` • ${displayAnime.episodes} Böl`
-                          : ''}
-                    </span>
-
-                    {displayAnime.duration && (
-                      <>
                         <span className="text-slate-600">•</span>
-                        <span>{displayAnime.duration} dk</span>
-                      </>
-                    )}
+                        <span>
+                          {seasonAnalysis.logicalCount > 1
+                            ? `${seasonAnalysis.logicalCount} Sezon`
+                            : translateFormat(displayAnime.format)}
+                          {overallSeriesEpisodes > 0
+                            ? ` (${overallSeriesEpisodes} Böl)`
+                            : displayAnime.episodes
+                              ? ` • ${displayAnime.episodes} Böl`
+                              : ''}
+                        </span>
 
-                    {(seasonLabel || displayAnime.seasonYear) && (
-                      <>
+                        {displayAnime.duration && (
+                          <>
+                            <span className="text-slate-600">•</span>
+                            <span>{displayAnime.duration} dk</span>
+                          </>
+                        )}
+
+                        {(seasonLabel || displayAnime.seasonYear) && (
+                          <>
+                            <span className="text-slate-600">•</span>
+                            <span>{seasonLabel ?? displayAnime.seasonYear}</span>
+                          </>
+                        )}
+
                         <span className="text-slate-600">•</span>
-                        <span>{seasonLabel ?? displayAnime.seasonYear}</span>
-                      </>
-                    )}
+                        <span>{translateStatus(displayAnime.status)}</span>
+                      </div>
 
-                    <span className="text-slate-600">•</span>
-                    <span>{translateStatus(displayAnime.status)}</span>
-                  </div>
-
-                  {/* Studio + Verified Community Member Count */}
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-400">
-                    {displayAnime.studios.length > 0 && (
-                      <span className="inline-flex items-center gap-1">
-                        <span>Stüdyo:</span>
-                        {displayAnime.studios.slice(0, 2).map((st, idx) => (
-                          <span key={st} className="inline-flex items-center gap-1">
-                            {idx > 0 && <span className="text-slate-600">/</span>}
-                            <button
-                              type="button"
-                              onClick={() => onOpenStudioTab(st)}
-                              className="cursor-pointer font-semibold text-rose-300 underline decoration-rose-400/40 underline-offset-2 fluid-transition hover:text-rose-200"
-                            >
-                              {st}
-                            </button>
-                          </span>
-                        ))}
-                      </span>
-                    )}
-
-                    {verifiedViewers > 0 && (
-                      <>
+                      {/* Studio + Verified Community Member Count */}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-400">
                         {displayAnime.studios.length > 0 && (
-                          <span className="text-slate-600">•</span>
+                          <span className="inline-flex items-center gap-1">
+                            <span>Stüdyo:</span>
+                            {displayAnime.studios.slice(0, 2).map((st, idx) => (
+                              <span key={st} className="inline-flex items-center gap-1">
+                                {idx > 0 && <span className="text-slate-600">/</span>}
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenStudioTab(st)}
+                                  className="cursor-pointer font-semibold text-rose-300 underline decoration-rose-400/40 underline-offset-2 fluid-transition hover:text-rose-200"
+                                >
+                                  {st}
+                                </button>
+                              </span>
+                            ))}
+                          </span>
                         )}
-                        <span
-                          title={`${viewerSourceLabel} kayıtlı liste üyesi (küresel TV/platform izlenmesi dahil değildir)`}
-                        >
-                          {formatCompactCount(verifiedViewers)} {viewerSourceLabel} üyesi
-                        </span>
-                      </>
-                    )}
-                  </div>
 
-                  {/* Clean Genre Chips */}
-                  {displayAnime.genres.length > 0 && (
-                    <div className="mt-2.5 flex flex-wrap gap-1.5">
-                      {displayAnime.genres.slice(0, 5).map((genre) => (
-                        <span
-                          key={genre}
-                          className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                            genre === 'Ecchi'
-                              ? 'border-rose-500/35 bg-rose-500/12 text-rose-200'
-                              : 'border-white/10 bg-white/[0.04] text-slate-200'
-                          }`}
-                        >
-                          {translateGenre(genre)}
-                        </span>
-                      ))}
+                        {verifiedViewers > 0 && (
+                          <>
+                            {displayAnime.studios.length > 0 && (
+                              <span className="text-slate-600">•</span>
+                            )}
+                            <span
+                              title={`${viewerSourceLabel} kayıtlı liste üyesi (küresel TV/platform izlenmesi dahil değildir)`}
+                            >
+                              {formatCompactCount(verifiedViewers)} {viewerSourceLabel} üyesi
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      {/* Clean Genre Chips */}
+                      {displayAnime.genres.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {displayAnime.genres.slice(0, 5).map((genre) => (
+                            <span
+                              key={genre}
+                              className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                                genre === 'Ecchi'
+                                  ? 'border-rose-500/35 bg-rose-500/12 text-rose-200'
+                                  : 'border-white/10 bg-white/[0.04] text-slate-200'
+                              }`}
+                            >
+                              {translateGenre(genre)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
               </div>
+
+              {!isModalReady ? (
+                <div className="mt-4 space-y-5" aria-busy="true" aria-label="Anime detayları yükleniyor">
+                  <div className="flex gap-2">
+                    <div className="h-9 w-28 animate-pulse rounded-xl bg-white/10" />
+                    <div className="h-9 w-28 animate-pulse rounded-xl bg-white/8" />
+                    <div className="h-9 w-28 animate-pulse rounded-xl bg-white/8" />
+                  </div>
+                  <div className="flex gap-5 border-b border-white/10 pb-2.5">
+                    <div className="h-4 w-20 animate-pulse rounded bg-white/10" />
+                    <div className="h-4 w-24 animate-pulse rounded bg-white/8" />
+                    <div className="h-4 w-20 animate-pulse rounded bg-white/8" />
+                  </div>
+                  <div className="space-y-2.5 pt-1">
+                    <div className="h-3.5 w-full animate-pulse rounded bg-white/10" />
+                    <div className="h-3.5 w-11/12 animate-pulse rounded bg-white/8" />
+                    <div className="h-3.5 w-3/4 animate-pulse rounded bg-white/8" />
+                  </div>
+                </div>
+              ) : (
+                <>
 
               {/* Clean Single Action Bar */}
               <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -722,13 +683,9 @@ export function AnimeDetailModal({
                     </h2>
 
                     {turkishParagraphs.length === 0 ? (
-                      <div className="space-y-2">
-                        <p className="text-[13.5px] leading-relaxed text-slate-300">
-                          {buildTurkishSummary(displayAnime)}
-                        </p>
-                        <div className="h-3 w-full animate-pulse rounded bg-white/8" />
-                        <div className="h-3 w-4/5 animate-pulse rounded bg-white/8" />
-                      </div>
+                      <p className="text-[13.5px] leading-relaxed text-slate-300">
+                        {buildTurkishSummary(displayAnime)}
+                      </p>
                     ) : (
                       <div className="space-y-2.5 text-[13.5px] leading-relaxed text-slate-200">
                         {turkishParagraphs.map((paragraph, idx) => (
@@ -765,7 +722,8 @@ export function AnimeDetailModal({
                               type="button"
                               aria-pressed={isCurrent}
                               title={seasonEntry.title}
-                              onClick={() => onSelectAnimeId(seasonEntry.id)}
+                              onMouseEnter={() => void fetchModalHydratedBundle(seasonEntry.id)}
+                              onClick={() => switchToAnimeId(seasonEntry.id)}
                               className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold fluid-transition active:scale-[0.98] ${
                                 isCurrent
                                   ? 'border-rose-500 bg-rose-600 text-white'
@@ -808,7 +766,8 @@ export function AnimeDetailModal({
                             <button
                               key={item.id}
                               type="button"
-                              onClick={() => onSelectAnimeId(item.id)}
+                              onMouseEnter={() => void fetchModalHydratedBundle(item.id)}
+                              onClick={() => switchToAnimeId(item.id)}
                               className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-xs text-slate-300 fluid-transition hover:border-white/25 hover:text-white"
                             >
                               <span className="max-w-[210px] truncate">{item.title}</span>
@@ -857,7 +816,8 @@ export function AnimeDetailModal({
                       <button
                         key={rec.id}
                         type="button"
-                        onClick={() => onSelectAnimeId(rec.id)}
+                        onMouseEnter={() => void fetchModalHydratedBundle(rec.id)}
+                        onClick={() => switchToAnimeId(rec.id)}
                         className="group flex cursor-pointer items-center gap-3 rounded-xl border border-white/8 bg-white/[0.025] p-2 text-left fluid-transition hover:border-white/20 hover:bg-white/[0.06]"
                       >
                         <img
@@ -1064,6 +1024,8 @@ export function AnimeDetailModal({
                     )}
                   </div>
                 </div>
+              )}
+                </>
               )}
             </div>
           </div>

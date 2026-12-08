@@ -16,7 +16,7 @@ import { SnowfallOverlay } from './components/SnowfallOverlay'
 import { getSiteThemeMeta, type SiteThemeId } from './data/themes'
 import { getDisplayTitle } from './data/turkishTaxonomy'
 import {
-  fetchAnimeDetailById,
+  fetchModalHydratedBundle,
   fetchSeasonalAiring,
   fetchThemeTopList,
 } from './services/anilist'
@@ -343,12 +343,7 @@ export function App() {
 
   const handlePrefetchAnime = useCallback((anime: AnimeItem) => {
     void loadAnimeDetailModal()
-    void fetchAnimeDetailById(anime.id)
-    if (anime.bannerImage && /^https?:\/\//.test(anime.bannerImage)) {
-      const bannerPreload = new Image()
-      bannerPreload.decoding = 'async'
-      bannerPreload.src = anime.bannerImage
-    }
+    void fetchModalHydratedBundle(anime.id, anime)
     if (anime.coverImage && /^https?:\/\//.test(anime.coverImage)) {
       const coverPreload = new Image()
       coverPreload.decoding = 'async'
@@ -1075,9 +1070,9 @@ export function App() {
   )
 
   const handleSelectAnimeById = useCallback(async (id: number) => {
-    const rich = await fetchAnimeDetailById(id)
-    if (rich) {
-      setSelectedAnime(rich)
+    const bundle = await fetchModalHydratedBundle(id)
+    if (bundle) {
+      setSelectedAnime(bundle.anime)
     }
   }, [])
 
