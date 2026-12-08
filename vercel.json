@@ -36,6 +36,7 @@
   "rewrites": [
     { "source": "/robots.txt", "destination": "/api/seo?type=robots" },
     { "source": "/sitemap.xml", "destination": "/api/seo?type=sitemap" },
+    { "source": "/api/health", "destination": "/api/seo?type=health" },
     { "source": "/api/auth/google/callback", "destination": "/api/auth?action=callback" },
     { "source": "/api/auth/google", "destination": "/api/auth?action=google" },
     { "source": "/api/auth/me", "destination": "/api/auth?action=me" },
