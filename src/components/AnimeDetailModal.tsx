@@ -365,7 +365,7 @@ export function AnimeDetailModal({
             )}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0e18] via-[#0b0e18]/45 to-black/15"
+              className="pointer-events-none absolute -inset-x-px -bottom-1 top-0 bg-gradient-to-t from-[#0b0e18] from-8% via-[#0b0e18]/50 to-black/15"
             />
 
             {displayAnime.nextAiringEpisode && (
