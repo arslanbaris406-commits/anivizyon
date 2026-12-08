@@ -34,7 +34,6 @@ import {
 import { useCountdown } from '../hooks/useCountdown'
 import {
   analyzeLogicalSeasons,
-  extractInstantFranchiseFromItem,
   fetchModalHydratedBundle,
   getCachedModalHydratedBundle,
   getCanonicalFranchise,
@@ -203,12 +202,16 @@ export function AnimeDetailModal({
     }
   }, [onClose])
 
+  // Only show verified full canonical franchise — NEVER show incomplete 1-hop card relations (like AoT "2 Sezon")!
   const resolvedFranchise = useMemo(() => {
     if (!displayAnime) return null
     const canonical = getCanonicalFranchise(displayAnime.id)
     if (canonical && canonical.seasons.length > 0) return canonical
     if (activeBundle) return activeBundle.franchise
-    return extractInstantFranchiseFromItem(displayAnime)
+    if (displayAnime.franchise && displayAnime.franchise.seasons.length > 0) {
+      return displayAnime.franchise
+    }
+    return null
   }, [activeBundle, displayAnime])
 
   const activeSeasons = useMemo(
@@ -225,11 +228,13 @@ export function AnimeDetailModal({
     [activeSeasons],
   )
 
-  // Immediate Turkish text: cached translation -> hydrated translation -> instant Turkish card summary (zero skeleton jump)
+  // Real translated synopsis when ready (zero synthetic summary flash during calm season switch)
+  const resolvedTurkishBody = displayAnime
+    ? (activeBundle?.turkishSynopsis ?? getCachedTurkishSynopsis(displayAnime.id) ?? null)
+    : null
+  const isSynopsisPending = Boolean(displayAnime && !resolvedTurkishBody && !activeBundle)
   const turkishBody = displayAnime
-    ? (activeBundle?.turkishSynopsis ??
-        getCachedTurkishSynopsis(displayAnime.id) ??
-        buildTurkishSummary(displayAnime))
+    ? (resolvedTurkishBody ?? buildTurkishSummary(displayAnime))
     : ''
 
   const switchToAnimeId = (id: number, seasonSeed?: FranchiseRelation) => {
@@ -335,7 +340,7 @@ export function AnimeDetailModal({
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       {displayAnime && (
-        <div className="flex max-h-[89dvh] flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#0b0e18] shadow-[0_24px_64px_rgba(0,0,0,0.88)]">
+        <div className="flex max-h-[89dvh] flex-col overflow-hidden rounded-2xl border border-white/14 bg-[#0b0e18] shadow-[0_24px_64px_rgba(0,0,0,0.88)] md:h-[590px]">
           {/* Generous Cinematic Ambient Top Banner Transition */}
           <div className="relative h-24 w-full shrink-0 overflow-hidden bg-[#101423] sm:h-32">
             {coverUrl && (
@@ -577,15 +582,15 @@ export function AnimeDetailModal({
                 })}
               </div>
 
-              {/* FIXED-HEIGHT SINGLE-SCREEN CONTENT ZONE */}
-              <div className="mt-3.5 flex-1">
+              {/* FIXED-HEIGHT SINGLE-SCREEN CONTENT ZONE (Locked height so switching seasons never jumps!) */}
+              <div className="mt-3.5 flex min-h-0 flex-1 flex-col">
                 {showTrailer && hasTrailer && displayAnime.trailerId ? (
                   <div className="panel-animate flex flex-col gap-2">
                     <div className="overflow-hidden rounded-xl border border-white/12 bg-black">
                       <iframe
                         title={`${getDisplayTitle(displayAnime)} resmi fragman`}
                         src={`https://www.youtube-nocookie.com/embed/${displayAnime.trailerId}`}
-                        className="aspect-video max-h-[285px] w-full"
+                        className="aspect-video max-h-[290px] w-full"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         allowFullScreen
                       />
@@ -595,83 +600,88 @@ export function AnimeDetailModal({
                   <div
                     role="tabpanel"
                     aria-labelledby="modal-tab-overview"
-                    className="panel-animate flex flex-col gap-3.5"
+                    className="flex flex-1 flex-col justify-between gap-3"
                   >
-                    {/* Concise Editorial Turkish Synopsis */}
-                    <div>
-                      <h2 className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    {/* Concise Editorial Turkish Synopsis with Calm Crossfade */}
+                    <div className="min-h-[108px]">
+                      <h2 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                         Hikaye Özeti
                       </h2>
-                      <p className="line-clamp-5 text-[13px] leading-relaxed text-slate-200">
+                      <p
+                        className={`line-clamp-5 text-[13px] leading-relaxed text-slate-200 transition-opacity duration-200 ${
+                          isSynopsisPending ? 'opacity-55' : 'opacity-100'
+                        }`}
+                      >
                         {turkishBody}
                       </p>
                     </div>
 
-                    {/* Compact Main Seasons & Films Strip */}
-                    {activeSeasons.length > 1 && (
-                      <div className="border-t border-white/8 pt-3">
-                        <div className="mb-1.5 flex items-center justify-between gap-2">
-                          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                            Ana Seri • {seasonAnalysis.logicalCount} Sezon
-                          </h2>
-                          {activeFollowUps.length > 0 && (
-                            <span className="text-[10.5px] text-slate-500">
-                              +{activeFollowUps.length} film / özel
-                            </span>
-                          )}
+                    <div className="mt-auto flex flex-col gap-2.5">
+                      {/* Verified Canonical Main Seasons Strip (Pinned cleanly at bottom of Overview) */}
+                      {activeSeasons.length > 1 && (
+                        <div className="border-t border-white/8 pt-3">
+                          <div className="mb-1.5 flex items-center justify-between gap-2">
+                            <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                              Ana Seri • {seasonAnalysis.logicalCount} Sezon
+                            </h2>
+                            {activeFollowUps.length > 0 && (
+                              <span className="text-[10.5px] text-slate-500">
+                                +{activeFollowUps.length} film / özel
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {activeSeasons.slice(0, 8).map((seasonEntry) => {
+                              const isCurrent = seasonEntry.id === displayAnime.id
+                              const shortLabel =
+                                seasonAnalysis.labels.get(seasonEntry.id) ?? 'S1'
+                              const epLabel = seasonEntry.episodes
+                                ? `${seasonEntry.episodes}B`
+                                : 'Sürüyor'
+                              return (
+                                <button
+                                  key={seasonEntry.id}
+                                  type="button"
+                                  aria-pressed={isCurrent}
+                                  title={seasonEntry.title}
+                                  onClick={() => switchToAnimeId(seasonEntry.id, seasonEntry)}
+                                  className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold fluid-transition active:scale-[0.98] ${
+                                    isCurrent
+                                      ? 'border-rose-500 bg-rose-600 text-white'
+                                      : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:bg-white/[0.08] hover:text-white'
+                                  }`}
+                                >
+                                  <span>{shortLabel}</span>
+                                  <span className="opacity-45">•</span>
+                                  <span className="font-normal opacity-85">{epLabel}</span>
+                                </button>
+                              )
+                            })}
+                          </div>
                         </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {activeSeasons.slice(0, 7).map((seasonEntry) => {
-                            const isCurrent = seasonEntry.id === displayAnime.id
-                            const shortLabel =
-                              seasonAnalysis.labels.get(seasonEntry.id) ?? 'S1'
-                            const epLabel = seasonEntry.episodes
-                              ? `${seasonEntry.episodes}B`
-                              : 'Sürüyor'
-                            return (
-                              <button
-                                key={seasonEntry.id}
-                                type="button"
-                                aria-pressed={isCurrent}
-                                title={seasonEntry.title}
-                                onMouseEnter={() => void fetchModalHydratedBundle(seasonEntry.id)}
-                                onClick={() => switchToAnimeId(seasonEntry.id, seasonEntry)}
-                                className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold fluid-transition active:scale-[0.98] ${
-                                  isCurrent
-                                    ? 'border-rose-500 bg-rose-600 text-white'
-                                    : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:bg-white/[0.08] hover:text-white'
-                                }`}
-                              >
-                                <span>{shortLabel}</span>
-                                <span className="opacity-45">•</span>
-                                <span className="font-normal opacity-85">{epLabel}</span>
-                              </button>
-                            )
-                          })}
-                        </div>
-                      </div>
-                    )}
+                      )}
 
-                    {/* Compact Official Platforms Row */}
-                    {safeExternalLinks.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5 border-t border-white/8 pt-3">
-                        <span className="text-[11px] font-medium text-slate-500">
-                          Platformlar:
-                        </span>
-                        {safeExternalLinks.map((link) => (
-                          <a
-                            key={link.url}
-                            href={link.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[11px] font-medium text-slate-200 fluid-transition hover:border-white/25 hover:text-white"
-                          >
-                            <span>{link.site}</span>
-                            <ArrowSquareOut size={10} weight="light" aria-hidden="true" />
-                          </a>
-                        ))}
-                      </div>
-                    )}
+                      {/* Compact Official Platforms Row */}
+                      {safeExternalLinks.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 border-t border-white/8 pt-2.5">
+                          <span className="text-[11px] font-medium text-slate-500">
+                            Platformlar:
+                          </span>
+                          {safeExternalLinks.map((link) => (
+                            <a
+                              key={link.url}
+                              href={link.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2.5 text-[11px] font-medium text-slate-200 fluid-transition hover:border-white/25 hover:text-white"
+                            >
+                              <span>{link.site}</span>
+                              <ArrowSquareOut size={10} weight="light" aria-hidden="true" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ) : activeTab === 'similar' ? (
                   <div
@@ -700,7 +710,6 @@ export function AnimeDetailModal({
                           <button
                             key={rec.id}
                             type="button"
-                            onMouseEnter={() => void fetchModalHydratedBundle(rec.id)}
                             onClick={() => switchToAnimeId(rec.id)}
                             className="group flex cursor-pointer items-center gap-2.5 rounded-xl border border-white/8 bg-white/[0.025] p-2 text-left fluid-transition hover:border-white/20 hover:bg-white/[0.06]"
                           >

@@ -812,6 +812,19 @@ function writeCache<T>(key: string, data: T): void {
   }
 }
 
+function toBase64UrlUtf8(input: string): string {
+  const bytes = new TextEncoder().encode(input)
+  let binary = ''
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+function compactGraphqlQuery(query: string): string {
+  return query.replace(/\s+/g, ' ').replace(/\s*([{}():,])\s*/g, '$1').trim()
+}
+
 async function queryAniList<T>(
   query: string,
   variables: Record<string, unknown>,
@@ -825,31 +838,70 @@ async function queryAniList<T>(
     return inFlightRequests.get(cacheKey) as Promise<T>
   }
 
+  const compactQuery = compactGraphqlQuery(query)
+
   const run = async (): Promise<T> => {
     const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 7500)
+    const timeout = setTimeout(() => controller.abort(), 8500)
 
     const onExternalAbort = () => controller.abort()
     options?.signal?.addEventListener('abort', onExternalAbort, { once: true })
 
     try {
-      const fetchInit: RequestInit & { priority?: 'high' | 'low' | 'auto' } = {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({ query, variables }),
-        signal: controller.signal,
-      }
-      if (options?.priority) {
-        fetchInit.priority = options.priority
+      let response: Response | null = null
+
+      // 1. Primary path: Same-origin Vercel Edge-cached GET /api/anilist (30–60ms CDN HIT, avoids client 429 bans!)
+      if (import.meta.env.PROD && typeof window !== 'undefined') {
+        try {
+          const encoded = toBase64UrlUtf8(
+            JSON.stringify({ query: compactQuery, variables }),
+          )
+          if (encoded.length <= 5500) {
+            const proxyRes = await fetch(`/api/anilist?q=${encoded}`, {
+              method: 'GET',
+              headers: { Accept: 'application/json' },
+              signal: controller.signal,
+            })
+            if (proxyRes.ok) {
+              response = proxyRes
+            }
+          }
+        } catch {
+          // Fall back to direct AniList endpoint cleanly
+        }
       }
 
-      const response = await fetch(ANILIST_ENDPOINT, fetchInit)
+      // 2. Fallback / Local Dev path: Direct AniList GraphQL with automatic 429 retry
+      if (!response) {
+        const body = JSON.stringify({ query: compactQuery, variables })
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const fetchInit: RequestInit & { priority?: 'high' | 'low' | 'auto' } = {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body,
+            signal: controller.signal,
+          }
+          if (options?.priority) {
+            fetchInit.priority = options.priority
+          }
 
-      if (!response.ok) {
-        throw new Error(`AniList HTTP ${response.status}`)
+          const directRes = await fetch(ANILIST_ENDPOINT, fetchInit)
+          if (directRes.status === 429 && attempt === 0 && !controller.signal.aborted) {
+            const retrySec = Number(directRes.headers.get('retry-after') || '1')
+            const waitMs = Math.min(1800, Math.max(450, retrySec * 1000))
+            await new Promise((r) => setTimeout(r, waitMs))
+            continue
+          }
+          response = directRes
+          break
+        }
+      }
+
+      if (!response || !response.ok) {
+        throw new Error(`AniList HTTP ${response?.status ?? 0}`)
       }
 
       const json = (await response.json()) as {
@@ -3009,11 +3061,16 @@ async function resolveExtendedFranchise(
   let franchise: FranchiseSplit =
     detail.franchise ?? extractInstantFranchiseFromItem(detail)
 
+  // NESTED_RELATIONS_3 already traverses 3 full hops from `detail` (covering up to 4 entries in one shot).
+  // Only fire an extra hop when the chain actually hit the 3-hop depth boundary (seasons.length >= 4)
+  // so 1-3 season anime make ZERO wasted AniList requests!
   for (let hop = 0; hop < maxHops; hop++) {
-    if (franchise.seasons.length < 2) break
+    if (franchise.seasons.length < 4) break
+    const needsHead = franchise.seasons[0]?.id !== detail.id
+    const needsTail = franchise.seasons[franchise.seasons.length - 1]?.id !== detail.id
     const [headExt, tailExt] = await Promise.all([
-      extendFranchiseHead(franchise),
-      extendFranchiseTail(franchise),
+      needsHead ? extendFranchiseHead(franchise) : Promise.resolve(franchise),
+      needsTail ? extendFranchiseTail(franchise) : Promise.resolve(franchise),
     ])
     const seen = new Set<number>()
     const mergedSeasons: FranchiseRelation[] = []

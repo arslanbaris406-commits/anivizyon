@@ -153,6 +153,9 @@ export const DiscoveryHub = memo(function DiscoveryHub({
 
   // ── 2. My List & Episode Tracker + Press-and-Hold Drag-and-Drop ─────────────
   const [statusFilter, setStatusFilter] = useState<'all' | WatchStatus>('all')
+  const [visitedTabs, setVisitedTabs] = useState<Partial<Record<HubTabId, true>>>(() => ({
+    [activeTab]: true,
+  }))
   const [exportingPng, setExportingPng] = useState(false)
   const [liveAnnouncement, setLiveAnnouncement] = useState('')
 
@@ -548,6 +551,13 @@ export const DiscoveryHub = memo(function DiscoveryHub({
     btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
+  const isTabMounted = (tab: HubTabId) => activeTab === tab || Boolean(visitedTabs[tab])
+
+  const handleTabSelect = (tab: HubTabId) => {
+    setVisitedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }))
+    onSelectTab(tab)
+  }
+
   const activeHubMeta = HUB_TABS.find((t) => t.id === activeTab) ?? HUB_TABS[0]
 
   return (
@@ -599,7 +609,7 @@ export const DiscoveryHub = memo(function DiscoveryHub({
                 tabIndex={isSelected ? 0 : -1}
                 onKeyDown={(e) => handleHubTabKeyDown(e, idx)}
                 onClick={(e) => {
-                  onSelectTab(tab.id)
+                  handleTabSelect(tab.id)
                   e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
                 }}
                 className={`hub-tab relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold fluid-transition ${
@@ -643,7 +653,7 @@ export const DiscoveryHub = memo(function DiscoveryHub({
         aria-labelledby="hub-tab-schedule"
         hidden={activeTab !== 'schedule'}
       >
-        {activeTab === 'schedule' && (
+        {isTabMounted('schedule') && (
           <ScheduleBoard
             safeMode={safeMode}
             myListIds={myListIds}
@@ -662,7 +672,7 @@ export const DiscoveryHub = memo(function DiscoveryHub({
         aria-labelledby="hub-tab-picker"
         hidden={activeTab !== 'picker'}
       >
-        {activeTab === 'picker' && (
+        {isTabMounted('picker') && (
           <WhatToWatchPanel
             safeMode={safeMode}
             myList={myList}
@@ -682,14 +692,16 @@ export const DiscoveryHub = memo(function DiscoveryHub({
         aria-labelledby="hub-tab-cast"
         hidden={activeTab !== 'cast'}
       >
-        <CastAndOstPanel
-          initialAnimeId={castInitialAnimeId}
-          quickSuggestions={quickSuggestions}
-          myListIds={myListIds}
-          onOpenDetail={onOpenDetail}
-          onSelectAnimeById={onSelectAnimeById}
-          onToggleMyList={onToggleMyList}
-        />
+        {isTabMounted('cast') && (
+          <CastAndOstPanel
+            initialAnimeId={castInitialAnimeId}
+            quickSuggestions={quickSuggestions}
+            myListIds={myListIds}
+            onOpenDetail={onOpenDetail}
+            onSelectAnimeById={onSelectAnimeById}
+            onToggleMyList={onToggleMyList}
+          />
+        )}
       </div>
 
       {/* ════════════════════════════════════════════════════════════════════════
@@ -700,7 +712,7 @@ export const DiscoveryHub = memo(function DiscoveryHub({
         aria-labelledby="hub-tab-explore"
         hidden={activeTab !== 'explore'}
       >
-        {activeTab === 'explore' && (
+        {isTabMounted('explore') && (
           <ExploreToolsPanel
             siteTheme={siteTheme}
             initialSubMode={exploreInitialSubMode}

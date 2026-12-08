@@ -41,7 +41,6 @@ import {
   extractInstantFranchiseFromItem,
   fetchAnimeCoversByIds,
   fetchFullSeriesBundle,
-  fetchModalHydratedBundle,
   fetchSeasonArchive,
   fetchStudioTopAnime,
   fetchWatchOrderFranchise,
@@ -284,7 +283,6 @@ function ComparePickerInput({
                   <li key={item.id}>
                     <button
                       type="button"
-                      onMouseEnter={() => void fetchFullSeriesBundle(item.id)}
                       onClick={() => pick(item)}
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left fluid-transition hover:bg-white/[0.08]"
                     >
@@ -414,16 +412,11 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
     }
   }, [])
 
-  // Auto-load initial comparison & silently pre-warm top presets so switching is instant & atomic
+  // Auto-load initial comparison once without spamming background AniList calls
   useEffect(() => {
     if (subMode !== 'compare' || compareInitializedRef.current) return
     compareInitializedRef.current = true
-    void loadComparePair(COMPARE_PRESETS[0].leftId, COMPARE_PRESETS[0].rightId).then(() => {
-      for (const preset of COMPARE_PRESETS.slice(1, 3)) {
-        void fetchFullSeriesBundle(preset.leftId)
-        void fetchFullSeriesBundle(preset.rightId)
-      }
-    })
+    void loadComparePair(COMPARE_PRESETS[0].leftId, COMPARE_PRESETS[0].rightId)
   }, [subMode, loadComparePair])
 
   const handleSelectCompareSide = useCallback(
@@ -803,10 +796,6 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
                   <button
                     key={preset.label}
                     type="button"
-                    onMouseEnter={() => {
-                      void fetchFullSeriesBundle(preset.leftId)
-                      void fetchFullSeriesBundle(preset.rightId)
-                    }}
                     onClick={() => void loadComparePair(preset.leftId, preset.rightId)}
                     className="cursor-pointer rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-slate-200 fluid-transition hover:border-rose-400/50 hover:bg-rose-500/15 hover:text-white"
                   >
@@ -1352,7 +1341,6 @@ export const ExploreToolsPanel = memo(function ExploreToolsPanel({
                   <li key={`${activeWatchGuide.id}-${step.order}-${step.anilistId}`}>
                     <button
                       type="button"
-                      onMouseEnter={() => void fetchModalHydratedBundle(step.anilistId)}
                       onClick={() => onSelectAnimeById(step.anilistId)}
                       className="group relative flex h-full w-full cursor-pointer flex-col justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b0f1c]/90 p-3.5 text-left fluid-transition hover:-translate-y-0.5 hover:border-emerald-400/50 hover:bg-[#101629]"
                     >

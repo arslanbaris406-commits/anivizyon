@@ -348,9 +348,14 @@ export function App() {
     }
   }, [])
 
+  // Only warm JS chunk + browser image cache on hover (ZERO AniList API burst -> prevents HTTP 429 bans!)
   const handlePrefetchAnime = useCallback((anime: AnimeItem) => {
     void loadAnimeDetailModal()
-    void fetchModalHydratedBundle(anime.id, anime)
+    if (anime.bannerImage && /^https?:\/\//.test(anime.bannerImage)) {
+      const bannerPreload = new Image()
+      bannerPreload.decoding = 'async'
+      bannerPreload.src = anime.bannerImage
+    }
     if (anime.coverImage && /^https?:\/\//.test(anime.coverImage)) {
       const coverPreload = new Image()
       coverPreload.decoding = 'async'
